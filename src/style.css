@@ -681,11 +681,6 @@ body {
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
 }
 
-/* words that differ from the previous revision, written in the blue pen (CSS Highlight API) */
-.sentence::highlight(revised) {
-  color: var(--ballpoint);
-}
-
 /* highlighter pen for the word hop */
 .sentence::selection {
   background: var(--highlighter);

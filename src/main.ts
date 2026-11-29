@@ -219,7 +219,6 @@ function makeRow(rev: Rev): RowEls {
     rev.text = els.sentence.textContent ?? "";
     markDirty();
     scheduleLayout();
-    markChanges();
   });
   els.note.addEventListener("input", () => {
     rev.note = els.note.textContent ?? "";
@@ -319,7 +318,6 @@ function render(opts: { instant?: boolean } = {}) {
 
   renderRail();
   renderChrome();
-  markChanges();
   if (opts.instant) {
     streamEl.classList.add("no-anim");
     railDotsEl.classList.add("no-anim");
@@ -794,82 +792,6 @@ function hopWord(el: HTMLElement, dir: 1 | -1, edge = false) {
   }
   if (!target) target = dir === 1 ? words[words.length - 1] : words[0];
   selectRange(el, target.s, target.e);
-}
-
-// ---------- what changed since the last revision ----------
-// Words in the live line that differ from the previous revision are marked with a CSS
-// highlight, which colours ranges of text without altering the editable or its caret.
-// A near-total rewrite is left clean: the marks only help when a few words moved.
-
-type Token = { w: string; s: number; e: number };
-const tokenize = (text: string): Token[] =>
-  Array.from(text.matchAll(/[\p{L}\p{N}'’-]+/gu)).map((m) => ({ w: m[0].toLowerCase(), s: m.index!, e: m.index! + m[0].length }));
-
-/**
- * Character ranges of words in `cur` that are not part of the longest common word
- * sequence with `prev`, plus how much of the two sentences that sequence covers.
- */
-function changedRanges(prev: string, cur: string): { ranges: [number, number][]; similarity: number } {
-  const a = tokenize(prev);
-  const b = tokenize(cur);
-  if (!a.length || !b.length) return { ranges: [], similarity: 0 };
-  const n = a.length;
-  const m = b.length;
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = a[i].w === b[j].w ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const kept = new Set<number>();
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (a[i].w === b[j].w) {
-      kept.add(j);
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
-    else j++;
-  }
-  const changed = b.filter((_, k) => !kept.has(k));
-  // shared words over the longer of the two sentences, so a half-typed new line scores low
-  const similarity = kept.size / Math.max(a.length, b.length);
-  return { ranges: changed.map((t) => [t.s, t.e]), similarity };
-}
-
-// Once a line drifts far enough from the previous revision it is a rewrite, not an edit:
-// marks stay off for that revision so words don't flash as the count changes mid-typing.
-let rewriteLatchedFor: string | null = null;
-
-type HighlightCtor = new (...ranges: Range[]) => object;
-const highlightsApi = (CSS as unknown as { highlights?: Map<string, object> }).highlights;
-const HighlightClass = (window as unknown as { Highlight?: HighlightCtor }).Highlight;
-
-function markChanges() {
-  if (!highlightsApi || !HighlightClass) return;
-  highlightsApi.delete("revised");
-  if (view !== "editor" || mode !== "edit") return;
-  const liveRev = live();
-  const prev = doc.revs[doc.revs.length - 2];
-  const els = rows.get(liveRev.id);
-  if (!prev || !prev.text.trim() || !els) return;
-  const text = els.sentence.textContent ?? "";
-  if (rewriteLatchedFor === liveRev.id) return;
-  const diff = changedRanges(prev.text, text);
-  if (diff.similarity < 0.5) {
-    rewriteLatchedFor = liveRev.id;
-    return;
-  }
-  const ranges = diff.ranges.map(([s, e]) => {
-    const r = document.createRange();
-    const [sn, so] = pointAt(els.sentence, s);
-    const [en, eo] = pointAt(els.sentence, e);
-    r.setStart(sn, so);
-    r.setEnd(en, eo);
-    return r;
-  });
-  if (ranges.length) highlightsApi.set("revised", new HighlightClass(...ranges));
 }
 
 // ---------- dark mode ----------
