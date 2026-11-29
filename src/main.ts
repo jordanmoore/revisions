@@ -1,6 +1,7 @@
 import "./style.css";
 import { type Doc, type Group, type Rev, addDoc, addGroup, ago, getDoc, getGroup, groups, loadStore, newDoc, newRev, removeDoc, removeGroup, saveStore } from "./store";
 import { type Command, closePalette, isPaletteOpen, openPalette } from "./palette";
+import { decodeDoc, encodeDoc, shareUrl } from "./share";
 import { drag as takeDrag, isLit, light as lightCigarette, stubOut } from "./cigarette";
 import {
   type IconNode,
@@ -19,6 +20,11 @@ import {
   CircleDot,
   CirclePile,
   CornerDownRight,
+  Copy,
+  Gauge,
+  Link,
+  Pause,
+  Play,
   LineStyle,
   SquareDashed,
   SquareDashedPlus,
@@ -57,12 +63,33 @@ let savedAt: Date | null = null;
 let dirty = false;
 let saveTimer: number | undefined;
 
+// a replay: a draft unpacked from the URL, read-only, walked forward a line at a time
+let shared = false;
+let playing = false;
+let playTimer: number | undefined;
+let flash: string | null = null;
+let flashTimer: number | undefined;
+// Normal (4×) is the pace a trail reads naturally at; Slow is 2×, Fast 6× for speeding through a hundred lines
+const SPEEDS = [2, 4, 6];
+const SPEED_DEFAULT = 4;
+const SPEED_KEY = "revisions:replay-speed";
+let speed = (() => {
+  const s = Number(localStorage.getItem(SPEED_KEY));
+  return SPEEDS.includes(s) ? s : SPEED_DEFAULT;
+})();
+// the line being typed in, and how many of its characters have landed
+let typingId: string | null = null;
+let typedChars = 0;
+let typeTimer: number | undefined;
+let pendingFirst = false;
+
 const live = () => doc.revs[doc.revs.length - 1];
 const revById = (id: string) => doc.revs.find((r) => r.id === id)!;
 const revIndex = (id: string) => doc.revs.findIndex((r) => r.id === id);
 const visibleRevs = () => (mode === "banked" ? doc.revs.filter((r) => r.banked) : doc.revs);
 
 function markDirty() {
+  if (shared) return;
   dirty = true;
   doc.updatedAt = Date.now();
   window.clearTimeout(saveTimer);
@@ -71,6 +98,7 @@ function markDirty() {
 }
 
 function save() {
+  if (shared) return;
   saveStore();
   savedAt = new Date();
   dirty = false;
@@ -104,8 +132,10 @@ type RowEls = {
 
 let rows = new Map<string, RowEls>();
 
-function mountEditor(d: Doc) {
+function mountEditor(d: Doc, opts: { shared?: boolean } = {}) {
   view = "editor";
+  shared = !!opts.shared;
+  app.classList.toggle("is-shared", shared);
   doc = d;
   mode = "edit";
   focusId = live().id;
@@ -118,14 +148,15 @@ function mountEditor(d: Doc) {
       <div class="crumbs">
         <a class="home" href="#/"><img class="mark" src="${MARK}" alt="" />Revisions</a>
         <span>/</span>
-        ${getGroup(d.groupId) ? `<span class="group-crumb">${escapeHtml(getGroup(d.groupId)!.name)}</span><span>/</span>` : ""}
-        <span class="title" contenteditable="plaintext-only" spellcheck="false" data-placeholder="Untitled"></span>
+        ${opts.shared ? `<span class="group-crumb">Replay</span><span>/</span>` : getGroup(d.groupId) ? `<span class="group-crumb">${escapeHtml(getGroup(d.groupId)!.name)}</span><span>/</span>` : ""}
+        <span class="title" contenteditable="${opts.shared ? "false" : "plaintext-only"}" spellcheck="false" data-placeholder="Untitled"></span>
       </div>
       <div class="counter">
         <span class="rev-label"></span>
         <span class="banked-count" title="Show banked only (⌘⇧B)"></span>
         <span class="tape-count" title="Show or hide the tape (⌘⇧L)"></span>
         <span class="status"></span>
+        ${opts.shared ? `<button type="button" class="speed-toggle" title="Playback speed (S)"></button><button type="button" class="play-toggle" title="Play or pause (Space)"></button>` : ""}
         <button type="button" class="theme-toggle" title="Dark or light, for this draft only (⌘⇧D)"></button>
       </div>
     </header>
@@ -162,6 +193,8 @@ function mountEditor(d: Doc) {
   const themeEl = $(".theme-toggle");
   themeEl.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the caret where it is
   themeEl.addEventListener("click", () => toggleTheme());
+  app.querySelector(".play-toggle")?.addEventListener("click", () => togglePlay());
+  app.querySelector(".speed-toggle")?.addEventListener("click", () => cycleSpeed());
   applyTheme();
   applyCase();
 
@@ -182,6 +215,19 @@ function mountEditor(d: Doc) {
     if (b) runAction(b.dataset.act as Action);
   });
 
+  if (shared) {
+    // a replay opens on the first line and, after a beat, starts walking forward
+    mode = "browse";
+    focusId = doc.revs[0].id;
+    typingId = focusId;
+    typedChars = 0;
+    pendingFirst = true;
+    render({ instant: true });
+    renderTape();
+    window.clearTimeout(playTimer);
+    playTimer = window.setTimeout(play, 900);
+    return;
+  }
   render({ instant: true });
   renderTape();
   focusLive(live().text ? "start" : "end");
@@ -291,22 +337,28 @@ function render(opts: { instant?: boolean } = {}) {
     els.row.classList.toggle("is-live", isLive);
     els.row.classList.toggle("is-focus", isFocus);
     els.row.classList.toggle("is-banked", rev.banked);
-    els.sentence.contentEditable = isLive && mode !== "banked" ? "plaintext-only" : "false";
-    if (els.sentence.textContent !== rev.text && document.activeElement !== els.sentence) {
-      els.sentence.textContent = rev.text;
+    els.sentence.contentEditable = isLive && mode !== "banked" && !shared ? "plaintext-only" : "false";
+    els.note.contentEditable = shared ? "false" : "plaintext-only";
+    const text = shownText(rev);
+    if (els.sentence.textContent !== text && document.activeElement !== els.sentence) {
+      els.sentence.textContent = text;
     }
+    els.row.classList.toggle("is-typing", rev.id === typingId);
     if (els.note.textContent !== rev.note && document.activeElement !== els.note) {
       els.note.textContent = rev.note;
     }
 
     const d = hidden ? 0 : Math.abs(pos - focusPos);
+    // in a replay the lines past the one you are on have not been written yet
+    const future = shared && i > revIndex(focusId);
+    els.row.classList.toggle("is-future", future);
     // only the line you are on is at full strength; everything else sits well back
-    const opacity = d === 0 ? 1 : 0.1;
+    const opacity = future ? 0 : d === 0 ? 1 : 0.1;
     const blur = d <= 1 ? 0 : d === 2 ? 0.5 : d === 3 ? 1 : 1.5;
     els.row.style.opacity = String(opacity);
     els.row.style.filter = blur ? `blur(${blur}px)` : "none";
 
-    const showRestore = mode !== "edit" && isFocus && !rev.note && document.activeElement !== els.note;
+    const showRestore = !shared && mode !== "edit" && isFocus && !rev.note && document.activeElement !== els.note;
     els.row.classList.toggle("show-restore", showRestore);
     if (showRestore) {
       els.hint.querySelector("span")!.textContent =
@@ -360,6 +412,7 @@ function renderRail() {
     tick.classList.toggle("is-banked", rev.banked);
     tick.classList.toggle("is-focus", rev.id === focusId);
     tick.classList.toggle("is-latest", rev.id === liveRev.id && rev.id !== focusId);
+    tick.classList.toggle("is-future", shared && revIndex(rev.id) > revIndex(focusId));
     // the dashes swell towards the line you are on and settle back to plain ticks beyond the reach,
     // a cosine bell so the wave has no corners: 1 at the focus, 0 at the edge
     const d = Math.abs(pos - focusPos);
@@ -403,14 +456,17 @@ function renderChrome() {
   const taped = tape().filter(Boolean).length;
   tapeCountEl.textContent = taped ? `${taped} on tape` : "";
   tapeCountEl.classList.toggle("is-off", !!doc.tapeHidden);
-  statusEl.textContent =
-    mode === "browse"
-      ? "Browsing"
-      : dirty
-        ? "Unsaved"
-        : savedAt
-          ? `Saved ${savedAt.getHours()}:${pad(savedAt.getMinutes())}`
-          : "";
+  const saved = dirty ? "Unsaved" : savedAt ? `Saved ${savedAt.getHours()}:${pad(savedAt.getMinutes())}` : "";
+  statusEl.textContent = flash ?? (shared ? "" : mode === "browse" ? "Browsing" : saved);
+  if (shared) {
+    const playEl = app.querySelector<HTMLButtonElement>(".play-toggle");
+    if (playEl) {
+      playEl.innerHTML = createElement(playing ? Pause : Play, { width: 14, height: 14, "stroke-width": 1.75, fill: "currentColor" }).outerHTML;
+      playEl.setAttribute("aria-label", playing ? "Pause" : "Play");
+    }
+    const speedEl = app.querySelector<HTMLButtonElement>(".speed-toggle");
+    if (speedEl) speedEl.textContent = speedLabel();
+  }
 
   const kind = activeKind();
   if (touch) {
@@ -418,7 +474,16 @@ function renderChrome() {
     return;
   }
   let hints: [string, string][];
-  if (kind === "tape") {
+  if (shared) {
+    hints = [
+      ["Space", playing ? "Pause" : "Play"],
+      ["S", `${speedLabel()} speed`],
+      ["↑ ↓", "Scrub"],
+      ["⌘ ↑ ↓", "First / last"],
+      ["↵", mine() ? "Open the draft" : "Save a copy"],
+      ["Esc", mine() ? "Back to the draft" : "Dashboard"],
+    ];
+  } else if (kind === "tape") {
     const empty = !(document.activeElement as HTMLElement).textContent;
     hints = [
       ["↵", "Done"],
@@ -469,14 +534,21 @@ function renderChrome() {
   hintsEl.innerHTML = hints.map(([k, l]) => `<div class="hint"><kbd>${k}</kbd><span>${l}</span></div>`).join("");
 }
 
-type Action = "bank" | "note" | "done" | "bankedOnly" | "restore" | "latest" | "all" | "theme" | "commands";
+type Action = "bank" | "note" | "done" | "bankedOnly" | "restore" | "latest" | "all" | "theme" | "commands" | "play" | "keep" | "leave" | "speed";
 
 function renderActions(kind: ReturnType<typeof activeKind>) {
   const focusRev = revById(focusId);
   const bankLabel = focusRev.banked ? "Unbank" : "Bank";
   const anyBanked = doc.revs.some((r) => r.banked);
   let actions: [Action, string, boolean?][];
-  if (mode === "edit" && kind === "note") {
+  if (shared) {
+    actions = [
+      ["play", playing ? "Pause" : "Play", true],
+      ["speed", speedLabel()],
+      ["keep", mine() ? "Open the draft" : "Save a copy"],
+      ["leave", mine() ? "Back" : "Dashboard"],
+    ];
+  } else if (mode === "edit" && kind === "note") {
     actions = [
       ["done", "Done"],
       ["bank", bankLabel],
@@ -538,6 +610,18 @@ function runAction(a: Action) {
       break;
     case "commands":
       openCommands();
+      break;
+    case "play":
+      togglePlay();
+      break;
+    case "speed":
+      cycleSpeed();
+      break;
+    case "keep":
+      keepCopy();
+      break;
+    case "leave":
+      leaveReplay();
       break;
   }
 }
@@ -630,8 +714,9 @@ function drawMarks(rev: Rev) {
   if (els.row.classList.contains("is-hidden")) return;
   const isLive = rev.id === live().id;
   const isFocusBrowsing = mode !== "edit" && rev.id === focusId;
-  const wantStrike = !isLive && !rev.banked && !isFocusBrowsing && rev.text.trim() !== "";
-  const wantUnderline = rev.banked && rev.text.trim() !== "";
+  const future = shared && revIndex(rev.id) > revIndex(focusId);
+  const wantStrike = !isLive && !rev.banked && !isFocusBrowsing && !future && rev.text.trim() !== "";
+  const wantUnderline = rev.banked && !future && rev.text.trim() !== "";
 
   const origin = els.row.getBoundingClientRect();
   const lines = lineRects(els.sentence, origin);
@@ -794,6 +879,280 @@ function hopWord(el: HTMLElement, dir: 1 | -1, edge = false) {
   selectRange(el, target.s, target.e);
 }
 
+// ---------- replay ----------
+// A draft packed into the URL (#/s/…) opens read-only on its first line and walks forward a
+// line at a time: each one lands while the one before scrolls up and is struck through, so the
+// trail plays like the writing happening. The rail is the scrubber; Space pauses and resumes.
+
+/** The replayed draft is one of yours if the store has it under the same id. */
+const mine = () => !!getDoc(doc.id);
+
+/** How long a line stays centred: time enough to read it, a little longer for a keeper. */
+function beat(rev: Rev): number {
+  const read = 700 + rev.text.trim().length * 32;
+  return Math.min(2600, Math.max(1100, read)) + (rev.banked ? 500 : 0);
+}
+
+const SPEED_NAMES: Record<number, string> = { 2: "Slow", 4: "Normal", 6: "Fast" };
+const speedLabel = () => SPEED_NAMES[speed] ?? `${speed}×`;
+
+function cycleSpeed() {
+  speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+  localStorage.setItem(SPEED_KEY, String(speed));
+  renderChrome();
+}
+
+/** What a row shows: a line being typed in, only as far as it has got. */
+const shownText = (rev: Rev) => (rev.id === typingId ? Array.from(rev.text).slice(0, typedChars).join("") : rev.text);
+
+/**
+ * Type a line in, a character at a time, a shade slower after a space and slower still after
+ * a stop, with a little jitter so it reads as hands rather than a metronome. Simulated, not
+ * recorded: nothing about how the line was really typed leaves the writer's machine.
+ */
+function typeIn(rev: Rev, done: () => void) {
+  window.clearTimeout(typeTimer);
+  const chars = Array.from(rev.text);
+  typingId = rev.id;
+  typedChars = 0;
+  const els = rows.get(rev.id)!;
+  els.sentence.textContent = "";
+  els.row.classList.add("is-typing");
+  scheduleLayout();
+  const tick = () => {
+    if (typingId !== rev.id) return;
+    typedChars++;
+    els.sentence.textContent = chars.slice(0, typedChars).join("");
+    scheduleLayout();
+    if (typedChars >= chars.length) {
+      typingId = null;
+      els.row.classList.remove("is-typing");
+      done();
+      return;
+    }
+    const ch = chars[typedChars - 1];
+    const gap = /[.,;:!?]/.test(ch) ? 150 : ch === " " ? 60 : 34;
+    typeTimer = window.setTimeout(tick, (gap * (0.7 + Math.random() * 0.6)) / speed);
+  };
+  typeTimer = window.setTimeout(tick, 160 / speed);
+}
+
+/** Stop typing and show the whole line at once. */
+function settleTyping() {
+  window.clearTimeout(typeTimer);
+  if (!typingId) return;
+  const els = rows.get(typingId);
+  const rev = doc.revs.find((r) => r.id === typingId);
+  typingId = null;
+  if (els && rev) {
+    els.sentence.textContent = rev.text;
+    els.row.classList.remove("is-typing");
+    scheduleLayout();
+  }
+}
+
+/** Land on a line and type it in, then dwell on it before the next. */
+function landLine(rev: Rev) {
+  typingId = rev.id;
+  typedChars = 0;
+  scrub(rev.id, false);
+  typeIn(rev, queueStep);
+}
+
+/** Move the replay to a line. Done by hand (keys, rail, a click) it also pauses the playback. */
+function scrub(id: string, byHand = true) {
+  if (byHand) pause();
+  if (mode !== "banked") mode = "browse";
+  focusId = id;
+  (document.activeElement as HTMLElement | null)?.blur();
+  render();
+}
+
+function play() {
+  if (!shared) return;
+  const visible = visibleRevs();
+  playing = true;
+  renderChrome();
+  if (pendingFirst) {
+    // the opening line is still blank: type it in
+    pendingFirst = false;
+    landLine(revById(focusId));
+  } else if (focusId === visible[visible.length - 1].id) {
+    landLine(visible[0]); // at the end: again from the top
+  } else {
+    queueStep();
+  }
+}
+
+function queueStep() {
+  window.clearTimeout(playTimer);
+  playTimer = window.setTimeout(() => {
+    const visible = visibleRevs();
+    const next = visible[visible.findIndex((r) => r.id === focusId) + 1];
+    if (!next) {
+      pause();
+      return;
+    }
+    landLine(next);
+  }, beat(revById(focusId)) / speed);
+}
+
+function pause() {
+  window.clearTimeout(playTimer);
+  pendingFirst = false;
+  settleTyping();
+  if (!playing) return;
+  playing = false;
+  if (view === "editor") renderChrome();
+}
+
+const togglePlay = () => (playing ? pause() : play());
+
+/** Esc from a replay: back to the draft if it is yours, else to the dashboard. */
+function leaveReplay() {
+  location.hash = mine() ? `#/d/${doc.id}` : "#/";
+}
+
+/** Return in a replay: open the draft if it is yours, else keep a copy of your own. */
+function keepCopy() {
+  if (mine()) {
+    leaveReplay();
+    return;
+  }
+  const d = newDoc(doc.title);
+  if (doc.asTyped) d.asTyped = true;
+  d.revs = doc.revs.map((r) => ({ ...newRev(r.text), banked: r.banked, note: r.note }));
+  addDoc(d);
+  location.hash = `#/d/${d.id}`;
+}
+
+/** A word in the top bar's status slot for a moment. */
+function flashStatus(msg: string) {
+  flash = msg;
+  window.clearTimeout(flashTimer);
+  renderChrome();
+  flashTimer = window.setTimeout(() => {
+    flash = null;
+    if (view === "editor") renderChrome();
+  }, 1800);
+}
+
+const shareable = () => doc.revs.some((r) => r.text.trim());
+
+/** Watch this draft's own trail. */
+async function playBack() {
+  if (!shareable()) {
+    flashStatus("Nothing to play yet");
+    return;
+  }
+  save();
+  location.hash = `#/s/${await encodeDoc(doc)}`;
+}
+
+/** Put a link to the replay on the clipboard. */
+async function copyLink() {
+  if (!shareable()) {
+    flashStatus("Nothing to share yet");
+    return;
+  }
+  const url = shareUrl(await encodeDoc(doc));
+  const copied = await navigator.clipboard.writeText(url).then(() => true, () => copyByHand(url));
+  flashStatus(copied ? "Link copied" : "Couldn't copy the link");
+}
+
+/** The old way to the clipboard, for a browser that refuses the async one: select it in a scratch field and copy. */
+function copyByHand(text: string): boolean {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:-100px;left:0;opacity:0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
+function sharedKeydown(e: KeyboardEvent) {
+  const meta = e.metaKey || e.ctrlKey;
+  if (meta && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    e.preventDefault();
+    const visible = visibleRevs();
+    scrub(e.key === "ArrowUp" ? visible[0].id : visible[visible.length - 1].id);
+    return;
+  }
+  if (meta && e.shiftKey && (e.key === "b" || e.key === "B")) {
+    e.preventDefault();
+    pause();
+    toggleBankedOnly();
+    return;
+  }
+  if (meta && e.shiftKey && (e.key === "d" || e.key === "D")) {
+    e.preventDefault();
+    toggleTheme();
+    return;
+  }
+  if (meta || e.altKey) return;
+  switch (e.key) {
+    case " ":
+      e.preventDefault();
+      togglePlay();
+      return;
+    case "s":
+    case "S":
+      e.preventDefault();
+      cycleSpeed();
+      return;
+    case "ArrowUp":
+    case "ArrowDown":
+      e.preventDefault();
+      pause();
+      step(e.key === "ArrowUp" ? -1 : 1);
+      return;
+    case "Enter":
+      e.preventDefault();
+      keepCopy();
+      return;
+    case "Escape":
+      e.preventDefault();
+      if (mode === "banked") toggleBankedOnly();
+      else leaveReplay();
+      return;
+  }
+}
+
+function replayCommands(): Command[] {
+  const dark = effectiveDark(doc);
+  return [
+    { id: "play", icon: playing ? Pause : Play, label: playing ? "Pause" : "Play", key: "Space", keywords: "replay resume stop", run: () => togglePlay() },
+    { id: "speed", icon: Gauge, label: `${speedLabel()} speed`, key: "S", keywords: "speed faster slower rate pace", run: () => cycleSpeed() },
+    { id: "keep", icon: Copy, label: mine() ? "Open the draft" : "Save a copy", key: "↵", keywords: "keep import mine", run: () => keepCopy() },
+    { id: "share", icon: Link, label: "Copy a link to this replay", keywords: "share url send", run: () => void copyLink() },
+    { id: "first", icon: ArrowUp, label: "Go to first revision", key: "⌘↑", run: () => scrub(visibleRevs()[0].id) },
+    { id: "last", icon: ArrowDown, label: "Go to last revision", key: "⌘↓", run: () => scrub(visibleRevs()[visibleRevs().length - 1].id) },
+    ...(doc.revs.some((r) => r.banked)
+      ? [{ id: "banked", icon: CirclePile, label: mode === "banked" ? "Show all revisions" : "View banked only", key: "⌘⇧B", keywords: "filter hide show", run: () => { pause(); toggleBankedOnly(); } }]
+      : []),
+    { id: "theme", icon: dark ? Sun : Moon, label: dark ? "Light theme" : "Dark theme", key: "⌘⇧D", keywords: "theme invert", run: () => toggleTheme() },
+    { id: "home", icon: LayoutGrid, label: "Go to dashboard", keywords: "drafts home back", run: () => { location.hash = "#/"; } },
+  ];
+}
+
+async function mountShared(payload: string) {
+  const d = await decodeDoc(payload);
+  if (!location.hash.includes(payload)) return; // moved on while decoding
+  if (!d) {
+    location.replace("#/");
+    return;
+  }
+  mountEditor(d, { shared: true });
+}
+
 // ---------- dark mode ----------
 // Two layers: a global setting (defaults to the system preference) and a per-draft
 // override on top. A draft with no override follows the global; toggling inside a
@@ -858,6 +1217,10 @@ function toggleCase() {
 }
 
 function goLatest() {
+  if (shared) {
+    scrub(live().id);
+    return;
+  }
   mode = "edit";
   focusId = live().id;
   render();
@@ -865,6 +1228,10 @@ function goLatest() {
 }
 
 function browseTo(id: string) {
+  if (shared) {
+    scrub(id);
+    return;
+  }
   const liveRev = live();
   if (id === liveRev.id && mode !== "banked") {
     goLatest();
@@ -948,7 +1315,7 @@ function toggleBank(id = focusId) {
 
 function toggleBankedOnly() {
   if (mode === "banked") {
-    mode = focusId === live().id ? "edit" : "browse";
+    mode = focusId === live().id && !shared ? "edit" : "browse";
     render();
     if (mode === "edit") focusLive();
     return;
@@ -1202,6 +1569,10 @@ function tapeKeydown(e: KeyboardEvent) {
 // ---------- editor keys ----------
 
 function editorKeydown(e: KeyboardEvent) {
+  if (shared) {
+    sharedKeydown(e);
+    return;
+  }
   const kind = activeKind();
   if (kind === "chrome") {
     if (e.key === "Enter" || e.key === "Escape") {
@@ -1245,6 +1616,11 @@ function editorKeydown(e: KeyboardEvent) {
   if (meta && e.shiftKey && (e.key === "u" || e.key === "U")) {
     e.preventDefault();
     toggleCase();
+    return;
+  }
+  if (meta && e.shiftKey && (e.key === "p" || e.key === "P")) {
+    e.preventDefault();
+    void playBack();
     return;
   }
   if (meta && e.shiftKey && (e.key === "s" || e.key === "S") && isLit()) {
@@ -1372,7 +1748,7 @@ function openCommands() {
   const restore = () => {
     if (view === "editor" && prev && prev !== document.body && app.contains(prev)) prev.focus();
   };
-  const commands = view === "editor" ? editorCommands() : view === "log" ? logCommands() : draftsCommands();
+  const commands = view === "editor" ? (shared ? replayCommands() : editorCommands()) : view === "log" ? logCommands() : draftsCommands();
   openPalette(commands, { placeholder: view === "editor" ? "Type a command…" : "Type a command or a draft name…", restore });
 }
 
@@ -1500,6 +1876,8 @@ function editorCommands(): Command[] {
     { id: "theme", icon: dark ? Sun : Moon, label: dark ? "Light theme" : "Dark theme", key: "⌘⇧D", keywords: "theme invert", run: () => toggleTheme() },
     { id: "case", icon: doc.asTyped ? CaseUpper : CaseSensitive, label: doc.asTyped ? "Uppercase" : "Original case", key: "⌘⇧U", keywords: "case capitals caps lowercase typed", run: () => toggleCase() },
     finalCommand(doc),
+    { id: "play", icon: Play, label: "Play back this draft", key: "⌘⇧P", keywords: "replay watch trail", run: () => void playBack() },
+    { id: "share", icon: Link, label: "Copy a link to the replay", keywords: "share url send", run: () => void copyLink() },
     ...cigaretteCommands(),
     { id: "rename", icon: TextCursorInput, label: "Rename this draft", keywords: "title", run: () => placeCaret(titleEl, "end") },
     { id: "newdraft", icon: Plus, label: "New draft", keywords: "create file", run: () => createDraft() },
@@ -2007,7 +2385,15 @@ function logCommands(): Command[] {
 function route() {
   closePalette(false);
   stubOut(true);
+  pause();
   if (view === "editor") save();
+  shared = false;
+  app.classList.remove("is-shared");
+  const s = location.hash.match(/^#\/s\/([A-Za-z0-9_-]+)/);
+  if (s) {
+    void mountShared(s[1]);
+    return;
+  }
   if (/^#\/log\b/.test(location.hash)) {
     mountLog();
     return;

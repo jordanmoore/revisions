@@ -211,7 +211,9 @@ body {
   color: var(--ink);
 }
 
-.theme-toggle {
+.theme-toggle,
+.play-toggle,
+.speed-toggle {
   appearance: none;
   border: 0;
   background: none;
@@ -225,12 +227,23 @@ body {
   cursor: pointer;
 }
 
-.theme-toggle svg {
+.theme-toggle svg,
+.play-toggle svg {
   display: block;
 }
 
-.theme-toggle:hover {
+.theme-toggle:hover,
+.play-toggle:hover,
+.speed-toggle:hover {
   color: var(--toner);
+}
+
+/* replay controls: the speed as a small figure, the play/pause as a solid glyph */
+.speed-toggle {
+  width: auto;
+  min-width: 28px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
 }
 
 .footer {
@@ -445,6 +458,47 @@ body {
 
 .tick:hover .num {
   opacity: 1;
+}
+
+/* replay: the ticks past the line you are on are the part not yet written */
+.tick {
+  transition: opacity 0.45s var(--ease);
+}
+
+.tick.is-future {
+  opacity: 0.3;
+}
+
+.tick.is-future .num {
+  color: var(--toner);
+}
+
+.is-shared .row.is-future {
+  pointer-events: none;
+}
+
+.is-shared .sentence,
+.is-shared .note {
+  cursor: pointer;
+}
+
+.is-shared .title {
+  cursor: default;
+}
+
+/* a line typing itself in: no placeholder while it is still blank, and a solid caret at its end */
+.is-shared .row.is-focus .sentence:empty::before {
+  content: none;
+}
+
+.row.is-typing .sentence::after {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 0.8em;
+  margin-left: 3px;
+  vertical-align: -0.06em;
+  background: var(--toner);
 }
 
 /* stream of revisions */
