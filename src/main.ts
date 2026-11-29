@@ -77,9 +77,9 @@ let speed = (() => {
   const s = Number(localStorage.getItem(SPEED_KEY));
   return SPEEDS.includes(s) ? s : SPEED_DEFAULT;
 })();
-// the line being typed in, and how many of its characters have landed
+// the line being typed in, and what it shows at this moment
 let typingId: string | null = null;
-let typedChars = 0;
+let typingText = "";
 let typeTimer: number | undefined;
 let pendingFirst = false;
 
@@ -220,7 +220,7 @@ function mountEditor(d: Doc, opts: { shared?: boolean } = {}) {
     mode = "browse";
     focusId = doc.revs[0].id;
     typingId = focusId;
-    typedChars = 0;
+    typingText = "";
     pendingFirst = true;
     render({ instant: true });
     renderTape();
@@ -902,39 +902,123 @@ function cycleSpeed() {
   renderChrome();
 }
 
-/** What a row shows: a line being typed in, only as far as it has got. */
-const shownText = (rev: Rev) => (rev.id === typingId ? Array.from(rev.text).slice(0, typedChars).join("") : rev.text);
+/** What a row shows: a line being typed in, whatever it has got to. */
+const shownText = (rev: Rev) => (rev.id === typingId ? typingText : rev.text);
+
+type EditOp = { at: number; del: string; ins: string };
+
+/** Words and the gaps between them, both kept, so a diff can put the spaces back exactly. */
+const pieces = (text: string) => text.split(/(\s+)/).filter(Boolean);
 
 /**
- * Type a line in, a character at a time, a shade slower after a space and slower still after
- * a stop, with a little jitter so it reads as hands rather than a metronome. Simulated, not
- * recorded: nothing about how the line was really typed leaves the writer's machine.
+ * The edits that turn `prev` into `cur`, hunk by hunk, from a longest common sequence of
+ * words: at each point, what to delete and what to type in its place. `kept` is the share of
+ * words that survived, so a rewrite can be told from an edit.
  */
-function typeIn(rev: Rev, done: () => void) {
+function editOps(prev: string, cur: string): { ops: EditOp[]; kept: number } {
+  const a = pieces(prev);
+  const b = pieces(cur);
+  const n = a.length;
+  const m = b.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops: EditOp[] = [];
+  let hunk: EditOp | null = null;
+  let i = 0;
+  let j = 0;
+  let at = 0;
+  let keptWords = 0;
+  const flush = () => {
+    if (hunk && (hunk.del || hunk.ins)) ops.push(hunk);
+    hunk = null;
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) {
+      flush();
+      if (/\S/.test(a[i])) keptWords++;
+      at += a[i].length;
+      i++;
+      j++;
+    } else if (i < n && (j >= m || dp[i + 1][j] >= dp[i][j + 1])) {
+      hunk ??= { at, del: "", ins: "" };
+      hunk.del += a[i];
+      at += a[i].length; // `at` is where the hunk starts in `prev`, so deleted words count too
+      i++;
+    } else {
+      hunk ??= { at, del: "", ins: "" };
+      hunk.ins += b[j];
+      j++;
+    }
+  }
+  flush();
+  // over the shorter line, so adding a clause to a line, or cutting one from it, still counts as an edit
+  const words = Math.min(a.filter((w) => /\S/.test(w)).length, b.filter((w) => /\S/.test(w)).length);
+  return { ops, kept: words ? keptWords / words : 0 };
+}
+
+/** The pause after a typed character: a shade longer after a space, longer still after a stop. */
+const typeGap = (ch: string) => (/[.,;:!?]/.test(ch) ? 150 : ch === " " ? 60 : 34);
+
+/**
+ * Type a line in. Return preloads the previous sentence, so most revisions are edits, and the
+ * replay shows them that way: the line arrives as the one before, the caret goes to each change
+ * in turn, the old words are deleted and the new ones typed in their place. A line that keeps
+ * fewer than half the words of the shorter of the two is a rewrite and types in from blank. A little jitter
+ * on every pause so it reads as hands rather than a metronome. Simulated, not recorded: nothing
+ * about how the line was really typed leaves the writer's machine.
+ */
+function typeIn(rev: Rev, from: string, done: () => void) {
   window.clearTimeout(typeTimer);
-  const chars = Array.from(rev.text);
-  typingId = rev.id;
-  typedChars = 0;
+  const diff = from ? editOps(from, rev.text) : { ops: [], kept: 0 };
+  const editing = !!from && diff.kept >= 0.5;
+  const plan: EditOp[] = editing ? diff.ops : [{ at: 0, del: "", ins: rev.text }];
+  let text = editing ? from : "";
+  let caret = 0;
   const els = rows.get(rev.id)!;
-  els.sentence.textContent = "";
+  typingId = rev.id;
   els.row.classList.add("is-typing");
-  scheduleLayout();
+  const show = () => {
+    typingText = text;
+    els.sentence.innerHTML = `${escapeHtml(text.slice(0, caret))}<span class="type-caret"></span>${escapeHtml(text.slice(caret))}`;
+    scheduleLayout();
+  };
+  // every frame of the edit, with the pause that comes before it
+  const frames: { gap: number; run: () => void }[] = [];
+  let shift = 0;
+  for (const op of plan) {
+    const pos = op.at + shift;
+    frames.push({ gap: 180, run: () => { caret = pos; show(); } });
+    for (let k = 0; k < Array.from(op.del).length; k++) {
+      frames.push({ gap: 24, run: () => { const w = (text.codePointAt(caret) ?? 0) > 0xffff ? 2 : 1; text = text.slice(0, caret) + text.slice(caret + w); show(); } });
+    }
+    for (const ch of Array.from(op.ins)) {
+      frames.push({ gap: typeGap(ch), run: () => { text = text.slice(0, caret) + ch + text.slice(caret); caret += ch.length; show(); } });
+    }
+    shift += op.ins.length - op.del.length;
+  }
+  if (editing) frames.push({ gap: 140, run: () => { caret = text.length; show(); } });
+  caret = editing ? text.length : 0;
+  show();
+  let f = 0;
   const tick = () => {
     if (typingId !== rev.id) return;
-    typedChars++;
-    els.sentence.textContent = chars.slice(0, typedChars).join("");
-    scheduleLayout();
-    if (typedChars >= chars.length) {
+    if (f >= frames.length) {
       typingId = null;
+      els.sentence.textContent = rev.text;
       els.row.classList.remove("is-typing");
+      scheduleLayout();
       done();
       return;
     }
-    const ch = chars[typedChars - 1];
-    const gap = /[.,;:!?]/.test(ch) ? 150 : ch === " " ? 60 : 34;
-    typeTimer = window.setTimeout(tick, (gap * (0.7 + Math.random() * 0.6)) / speed);
+    frames[f++].run();
+    const gap = f < frames.length ? frames[f].gap : 220;
+    typeTimer = window.setTimeout(tick, (gap * (0.75 + Math.random() * 0.5)) / speed);
   };
-  typeTimer = window.setTimeout(tick, 160 / speed);
+  typeTimer = window.setTimeout(tick, (frames[0]?.gap ?? 220) / speed);
 }
 
 /** Stop typing and show the whole line at once. */
@@ -951,12 +1035,15 @@ function settleTyping() {
   }
 }
 
-/** Land on a line and type it in, then dwell on it before the next. */
+/** Land on a line and type it in, as an edit of the one before, then dwell on it before the next. */
 function landLine(rev: Rev) {
+  const visible = visibleRevs();
+  const pos = visible.findIndex((r) => r.id === rev.id);
+  const from = pos > 0 ? visible[pos - 1].text : "";
   typingId = rev.id;
-  typedChars = 0;
+  typingText = "";
   scrub(rev.id, false);
-  typeIn(rev, queueStep);
+  typeIn(rev, from, queueStep);
 }
 
 /** Move the replay to a line. Done by hand (keys, rail, a click) it also pauses the playback. */

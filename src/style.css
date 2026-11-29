@@ -486,17 +486,16 @@ body {
   cursor: default;
 }
 
-/* a line typing itself in: no placeholder while it is still blank, and a solid caret at its end */
+/* a line typing itself in: no placeholder while it is still blank, and a solid caret wherever the edit is */
 .is-shared .row.is-focus .sentence:empty::before {
   content: none;
 }
 
-.row.is-typing .sentence::after {
-  content: "";
+.type-caret {
   display: inline-block;
   width: 3px;
   height: 0.8em;
-  margin-left: 3px;
+  margin: 0 1px 0 2px;
   vertical-align: -0.06em;
   background: var(--toner);
 }
