@@ -367,14 +367,19 @@ body {
   cursor: pointer;
 }
 
-/* a little "—" across the timeline for every revision */
+/* a little "—" across the timeline for every revision. --near (set per tick, 1 at the line you are on,
+   falling to 0 eight ticks away) swells the dashes nearest the focus to near twice their length and
+   darkens them, so the rail reads like a ruler bunching up around where you are; the dash scales
+   from its left end so nothing beside it moves */
 .tick .dot {
   width: 13px;
   height: 2px;
   border-radius: 1px;
-  background: var(--rule);
+  background: color-mix(in srgb, var(--toner) calc(var(--near, 0) * 45%), var(--rule));
   flex-shrink: 0;
-  transition: background-color 0.3s;
+  transform: scaleX(calc(1 + var(--near, 0) * 0.85));
+  transform-origin: left center;
+  transition: background-color 0.45s var(--ease), transform 0.45s var(--ease);
 }
 
 .tick .num {
@@ -384,8 +389,8 @@ body {
   font-size: 16px;
   line-height: 20px;
   color: var(--toner);
-  opacity: 0.2;
-  transition: opacity 0.3s, color 0.3s;
+  opacity: calc(0.2 + var(--near, 0) * 0.3);
+  transition: opacity 0.45s var(--ease), color 0.3s;
 }
 
 .tick.is-banked .dot {
@@ -457,7 +462,9 @@ body {
 }
 
 .stream.no-anim,
-.rail-dots.no-anim {
+.rail-dots.no-anim,
+.rail-dots.no-anim .tick .dot,
+.rail-dots.no-anim .tick .num {
   transition: none;
 }
 

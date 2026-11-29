@@ -332,28 +332,49 @@ function render(opts: { instant?: boolean } = {}) {
   }
 }
 
+/** How far the rail's wave reaches either side of the focused revision, in ticks. */
+const RAIL_REACH = 8;
+
 function renderRail() {
   const visible = visibleRevs();
   const liveRev = live();
-  railDotsEl.innerHTML = "";
-  visible.forEach((rev) => {
+  const focusPos = visible.findIndex((r) => r.id === focusId);
+  // ticks persist across renders, keyed by revision, so a change of focus animates each dash
+  // from its old length to its new one rather than snapping
+  const existing = new Map(Array.from(railDotsEl.children).map((t) => [(t as HTMLElement).dataset.id!, t as HTMLElement]));
+  const keep = new Set<string>();
+  visible.forEach((rev, pos) => {
     const n = revIndex(rev.id) + 1;
-    const tick = document.createElement("div");
-    tick.className = "tick";
+    let tick = existing.get(rev.id);
+    if (!tick) {
+      tick = document.createElement("div");
+      tick.className = "tick";
+      tick.dataset.id = rev.id;
+      tick.innerHTML = `<div class="dot"></div><span class="num"></span>`;
+      const id = rev.id;
+      tick.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        if (id === live().id && mode !== "banked") goLatest();
+        else browseTo(id);
+      });
+    }
+    keep.add(rev.id);
     tick.classList.toggle("is-banked", rev.banked);
     tick.classList.toggle("is-focus", rev.id === focusId);
     tick.classList.toggle("is-latest", rev.id === liveRev.id && rev.id !== focusId);
+    // the dashes swell towards the line you are on and settle back to plain ticks beyond the reach,
+    // a cosine bell so the wave has no corners: 1 at the focus, 0 at the edge
+    const d = Math.abs(pos - focusPos);
+    const near = d < RAIL_REACH ? (1 + Math.cos((Math.PI * d) / RAIL_REACH)) / 2 : 0;
+    tick.style.setProperty("--near", near.toFixed(3));
     // a banked tick carries its sentence instead of its number, so the rail reads as a list of keepers
-    const label = rev.banked && rev.text.trim() ? escapeHtml(rev.text.trim()) : pad(n);
-    tick.innerHTML = `<div class="dot"></div><span class="num">${label}</span>`;
+    const label = rev.banked && rev.text.trim() ? rev.text.trim() : pad(n);
+    const num = tick.querySelector(".num") as HTMLElement;
+    if (num.textContent !== label) num.textContent = label;
     tick.title = rev.text || `Rev ${pad(n)}`;
-    tick.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      if (rev.id === liveRev.id && mode !== "banked") goLatest();
-      else browseTo(rev.id);
-    });
-    railDotsEl.appendChild(tick);
+    railDotsEl.appendChild(tick); // appending an existing tick just moves it into place
   });
+  for (const [id, tick] of existing) if (!keep.has(id)) tick.remove();
 }
 
 function activeKind(): "sentence" | "note" | "tape" | "chrome" | "none" {
