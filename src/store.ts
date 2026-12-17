@@ -1,11 +1,4 @@
-// Drafts live in localStorage as one list. Earlier builds stored a single doc; that gets migrated.
-
 export type Rev = { id: string; text: string; banked: boolean; note: string; createdAt: number };
-/**
- * `tape` is up to five single words stuck to the left margin of the editor; `tapeHidden` folds them away without losing them.
- * Sentences are shown in capitals unless `asTyped` is set, which shows the draft in the case it was written.
- * `final` marks a draft you landed on, as against a scrap; the dashboard can show only those.
- */
 export type Doc = { id: string; title: string; revs: Rev[]; createdAt: number; updatedAt: number; dark?: boolean; groupId?: string; tape?: string[]; tapeHidden?: boolean; asTyped?: boolean; final?: boolean };
 export type Group = { id: string; name: string; createdAt: number };
 type Store = { docs: Doc[]; groups?: Group[] };
@@ -37,7 +30,6 @@ export function loadStore(): Store {
       }
     }
   } catch {
-    /* fall through */
   }
   store = { docs: [] };
   try {
@@ -55,7 +47,6 @@ export function loadStore(): Store {
       }
     }
   } catch {
-    /* ignore a broken legacy doc */
   }
   return store;
 }
@@ -80,8 +71,6 @@ export function removeDoc(id: string) {
   saveStore();
 }
 
-// ---------- groups ----------
-
 export function groups(): Group[] {
   const s = loadStore();
   if (!s.groups) s.groups = [];
@@ -99,7 +88,6 @@ export function addGroup(name = "Untitled group"): Group {
   return g;
 }
 
-/** Drafts in the group go back to Recents. */
 export function removeGroup(id: string) {
   const s = loadStore();
   s.groups = groups().filter((g) => g.id !== id);
@@ -107,7 +95,6 @@ export function removeGroup(id: string) {
   saveStore();
 }
 
-/** "just now", "5 min ago", "2 h ago", "yesterday", "3 d ago", or a short date. */
 export function ago(t: number): string {
   const s = Math.max(0, (Date.now() - t) / 1000);
   if (s < 60) return "just now";

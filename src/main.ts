@@ -44,17 +44,12 @@ import {
 type Mode = "edit" | "browse" | "banked";
 type View = "drafts" | "editor" | "log";
 
-/** Coarse pointer = phone or tablet: show tappable actions instead of key hints. */
 const touch = window.matchMedia("(pointer: coarse)").matches;
 const pad = (n: number) => String(n).padStart(2, "0");
 const app = document.getElementById("app")!;
 const MARK = `${import.meta.env.BASE_URL}squiggle.svg`;
 
 let view: View = "drafts";
-
-// ======================================================================
-// Editor state
-// ======================================================================
 
 let doc: Doc = newDoc();
 let mode: Mode = "edit";
@@ -63,13 +58,11 @@ let savedAt: Date | null = null;
 let dirty = false;
 let saveTimer: number | undefined;
 
-// a replay: a draft unpacked from the URL, read-only, walked forward a line at a time
 let shared = false;
 let playing = false;
 let playTimer: number | undefined;
 let flash: string | null = null;
 let flashTimer: number | undefined;
-// Normal (4×) is the pace a trail reads naturally at; Slow is 2×, Fast 6× for speeding through a hundred lines
 const SPEEDS = [2, 4, 6];
 const SPEED_DEFAULT = 4;
 const SPEED_KEY = "revisions:replay-speed";
@@ -77,7 +70,6 @@ let speed = (() => {
   const s = Number(localStorage.getItem(SPEED_KEY));
   return SPEEDS.includes(s) ? s : SPEED_DEFAULT;
 })();
-// the line being typed in, and what it shows at this moment
 let typingId: string | null = null;
 let typingText = "";
 let typeTimer: number | undefined;
@@ -104,8 +96,6 @@ function save() {
   dirty = false;
   renderChrome();
 }
-
-// ---------- editor dom ----------
 
 let stageEl: HTMLElement;
 let streamEl: HTMLElement;
@@ -179,7 +169,6 @@ function mountEditor(d: Doc, opts: { shared?: boolean } = {}) {
   tapeCountEl = $(".tape-count");
   tapeEl = $(".tape");
 
-  // an unnamed draft shows its opening words as a placeholder, not text, so a click lands the caret at the start and typing names it
   titleEl.textContent = unnamed(doc) ? "" : doc.title;
   setPageTitle(displayTitle(doc));
   titleEl.addEventListener("input", () => {
@@ -188,17 +177,16 @@ function mountEditor(d: Doc, opts: { shared?: boolean } = {}) {
     markDirty();
   });
   bankedCountEl.addEventListener("click", () => toggleBankedOnly());
-  tapeCountEl.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the caret where it is
+  tapeCountEl.addEventListener("pointerdown", (e) => e.preventDefault());
   tapeCountEl.addEventListener("click", () => toggleTape());
   const themeEl = $(".theme-toggle");
-  themeEl.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the caret where it is
+  themeEl.addEventListener("pointerdown", (e) => e.preventDefault());
   themeEl.addEventListener("click", () => toggleTheme());
   app.querySelector(".play-toggle")?.addEventListener("click", () => togglePlay());
   app.querySelector(".speed-toggle")?.addEventListener("click", () => cycleSpeed());
   applyTheme();
   applyCase();
 
-  // clicking empty stage puts you back on the live line
   stageEl.addEventListener("mousedown", (e) => {
     if (e.target === stageEl || e.target === streamEl) {
       e.preventDefault();
@@ -206,7 +194,6 @@ function mountEditor(d: Doc, opts: { shared?: boolean } = {}) {
     }
   });
 
-  // keep the editable's focus (and the soft keyboard) when tapping an action
   hintsEl.addEventListener("pointerdown", (e) => {
     if ((e.target as HTMLElement).closest("button")) e.preventDefault();
   });
@@ -216,7 +203,6 @@ function mountEditor(d: Doc, opts: { shared?: boolean } = {}) {
   });
 
   if (shared) {
-    // a replay opens on the first line and, after a beat, starts walking forward
     mode = "browse";
     focusId = doc.revs[0].id;
     typingId = focusId;
@@ -281,10 +267,10 @@ function makeRow(rev: Rev): RowEls {
 
   row.addEventListener("mousedown", (e) => {
     const target = e.target as HTMLElement;
-    if (target.closest(".note")) return; // let the note take focus on its own
+    if (target.closest(".note")) return;
     if (rev.id === live().id && mode !== "banked") {
       if (mode !== "edit") goLatest();
-      return; // native caret placement
+      return;
     }
     e.preventDefault();
     browseTo(rev.id);
@@ -292,8 +278,6 @@ function makeRow(rev: Rev): RowEls {
 
   return els;
 }
-
-// ---------- rendering ----------
 
 let layoutScheduled = false;
 function scheduleLayout() {
@@ -349,10 +333,8 @@ function render(opts: { instant?: boolean } = {}) {
     }
 
     const d = hidden ? 0 : Math.abs(pos - focusPos);
-    // in a replay the lines past the one you are on have not been written yet
     const future = shared && i > revIndex(focusId);
     els.row.classList.toggle("is-future", future);
-    // only the line you are on is at full strength; everything else sits well back
     const opacity = future ? 0 : d === 0 ? 1 : 0.1;
     const blur = d <= 1 ? 0 : d === 2 ? 0.5 : d === 3 ? 1 : 1.5;
     els.row.style.opacity = String(opacity);
@@ -382,15 +364,12 @@ function render(opts: { instant?: boolean } = {}) {
   }
 }
 
-/** How far the rail's wave reaches either side of the focused revision, in ticks. */
 const RAIL_REACH = 8;
 
 function renderRail() {
   const visible = visibleRevs();
   const liveRev = live();
   const focusPos = visible.findIndex((r) => r.id === focusId);
-  // ticks persist across renders, keyed by revision, so a change of focus animates each dash
-  // from its old length to its new one rather than snapping
   const existing = new Map(Array.from(railDotsEl.children).map((t) => [(t as HTMLElement).dataset.id!, t as HTMLElement]));
   const keep = new Set<string>();
   visible.forEach((rev, pos) => {
@@ -413,17 +392,14 @@ function renderRail() {
     tick.classList.toggle("is-focus", rev.id === focusId);
     tick.classList.toggle("is-latest", rev.id === liveRev.id && rev.id !== focusId);
     tick.classList.toggle("is-future", shared && revIndex(rev.id) > revIndex(focusId));
-    // the dashes swell towards the line you are on and settle back to plain ticks beyond the reach,
-    // a cosine bell so the wave has no corners: 1 at the focus, 0 at the edge
     const d = Math.abs(pos - focusPos);
     const near = d < RAIL_REACH ? (1 + Math.cos((Math.PI * d) / RAIL_REACH)) / 2 : 0;
     tick.style.setProperty("--near", near.toFixed(3));
-    // a banked tick carries its sentence instead of its number, so the rail reads as a list of keepers
     const label = rev.banked && rev.text.trim() ? rev.text.trim() : pad(n);
     const num = tick.querySelector(".num") as HTMLElement;
     if (num.textContent !== label) num.textContent = label;
     tick.title = rev.text || `Rev ${pad(n)}`;
-    railDotsEl.appendChild(tick); // appending an existing tick just moves it into place
+    railDotsEl.appendChild(tick);
   });
   for (const [id, tick] of existing) if (!keep.has(id)) tick.remove();
 }
@@ -441,7 +417,6 @@ function activeKind(): "sentence" | "note" | "tape" | "chrome" | "none" {
 function renderChrome() {
   if (view !== "editor") return;
   if (unnamed(doc)) {
-    // the provisional name follows the first sentence as it is typed
     titleEl.dataset.placeholder = autoTitle(doc) || "Untitled";
     setPageTitle(displayTitle(doc));
   }
@@ -626,8 +601,6 @@ function runAction(a: Action) {
   }
 }
 
-// ---------- layout: centering, marks ----------
-
 function layout() {
   const els = rows.get(focusId);
   if (!els) return;
@@ -644,7 +617,6 @@ function layout() {
   for (const rev of doc.revs) drawMarks(rev);
 }
 
-/** Visual line boxes of a text element, in the row's coordinate space. */
 function lineRects(el: HTMLElement, origin: DOMRect): DOMRect[] {
   const range = document.createRange();
   range.selectNodeContents(el);
@@ -663,7 +635,6 @@ function lineRects(el: HTMLElement, origin: DOMRect): DOMRect[] {
   return lines.map((l) => new DOMRect(l.left - origin.left, l.top - origin.top, l.width, l.height));
 }
 
-/** Deterministic wobble so a mark keeps its shape across re-renders. */
 function wobble(seed: string, i: number): number {
   let h = 2166136261;
   for (const ch of seed + i) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
@@ -684,12 +655,6 @@ function strokePath(x0: number, x1: number, y: number, seed: string): string {
   return d;
 }
 
-/**
- * Where the middle of a capital and the baseline sit within a line's inline box, as
- * fractions of its height. Futura Now carries tall ascender metrics, so its caps sit
- * lower in the box than Archivo's; measured once per font so the strike goes through
- * the letters and the underline hangs just under them.
- */
 type FontLines = { mid: number; base: number };
 const fontLinesCache = new Map<string, FontLines>();
 function fontLines(el: HTMLElement): FontLines {
@@ -795,8 +760,6 @@ function drawMarks(rev: Rev) {
   }
 }
 
-// ---------- actions ----------
-
 function placeCaret(el: HTMLElement, where: "start" | "end") {
   el.focus();
   const sel = window.getSelection();
@@ -819,8 +782,6 @@ function focusLive(where: "start" | "end" = "end") {
   const els = rows.get(live().id)!;
   placeCaret(els.sentence, where);
 }
-
-// ---------- word hopping (⌥ ← →) ----------
 
 function selectionOffsets(el: HTMLElement): { text: string; start: number; end: number } {
   const text = el.textContent ?? "";
@@ -858,10 +819,8 @@ function selectRange(el: HTMLElement, start: number, end: number) {
   sel.addRange(range);
 }
 
-/** Highlight the next or previous whole word so that typing replaces it; `edge` jumps straight to the first or last. */
 function hopWord(el: HTMLElement, dir: 1 | -1, edge = false) {
   const { text, start, end } = selectionOffsets(el);
-  // words only, so replacing "once," keeps its comma
   const words = Array.from(text.matchAll(/[\p{L}\p{N}'’-]+/gu)).map((m) => ({ s: m.index!, e: m.index! + m[0].length }));
   if (!words.length) return;
   if (edge) {
@@ -879,15 +838,8 @@ function hopWord(el: HTMLElement, dir: 1 | -1, edge = false) {
   selectRange(el, target.s, target.e);
 }
 
-// ---------- replay ----------
-// A draft packed into the URL (#/s/…) opens read-only on its first line and walks forward a
-// line at a time: each one lands while the one before scrolls up and is struck through, so the
-// trail plays like the writing happening. The rail is the scrubber; Space pauses and resumes.
-
-/** The replayed draft is one of yours if the store has it under the same id. */
 const mine = () => !!getDoc(doc.id);
 
-/** How long a line stays centred: time enough to read it, a little longer for a keeper. */
 function beat(rev: Rev): number {
   const read = 700 + rev.text.trim().length * 32;
   return Math.min(2600, Math.max(1100, read)) + (rev.banked ? 500 : 0);
@@ -902,19 +854,12 @@ function cycleSpeed() {
   renderChrome();
 }
 
-/** What a row shows: a line being typed in, whatever it has got to. */
 const shownText = (rev: Rev) => (rev.id === typingId ? typingText : rev.text);
 
 type EditOp = { at: number; del: string; ins: string };
 
-/** Words and the gaps between them, both kept, so a diff can put the spaces back exactly. */
 const pieces = (text: string) => text.split(/(\s+)/).filter(Boolean);
 
-/**
- * The edits that turn `prev` into `cur`, hunk by hunk, from a longest common sequence of
- * words: at each point, what to delete and what to type in its place. `kept` is the share of
- * words that survived, so a rewrite can be told from an edit.
- */
 function editOps(prev: string, cur: string): { ops: EditOp[]; kept: number } {
   const a = pieces(prev);
   const b = pieces(cur);
@@ -946,7 +891,7 @@ function editOps(prev: string, cur: string): { ops: EditOp[]; kept: number } {
     } else if (i < n && (j >= m || dp[i + 1][j] >= dp[i][j + 1])) {
       hunk ??= { at, del: "", ins: "" };
       hunk.del += a[i];
-      at += a[i].length; // `at` is where the hunk starts in `prev`, so deleted words count too
+      at += a[i].length;
       i++;
     } else {
       hunk ??= { at, del: "", ins: "" };
@@ -955,22 +900,12 @@ function editOps(prev: string, cur: string): { ops: EditOp[]; kept: number } {
     }
   }
   flush();
-  // over the shorter line, so adding a clause to a line, or cutting one from it, still counts as an edit
   const words = Math.min(a.filter((w) => /\S/.test(w)).length, b.filter((w) => /\S/.test(w)).length);
   return { ops, kept: words ? keptWords / words : 0 };
 }
 
-/** The pause after a typed character: a shade longer after a space, longer still after a stop. */
 const typeGap = (ch: string) => (/[.,;:!?]/.test(ch) ? 150 : ch === " " ? 60 : 34);
 
-/**
- * Type a line in. Return preloads the previous sentence, so most revisions are edits, and the
- * replay shows them that way: the line arrives as the one before, the caret goes to each change
- * in turn, the old words are deleted and the new ones typed in their place. A line that keeps
- * fewer than half the words of the shorter of the two is a rewrite and types in from blank. A little jitter
- * on every pause so it reads as hands rather than a metronome. Simulated, not recorded: nothing
- * about how the line was really typed leaves the writer's machine.
- */
 function typeIn(rev: Rev, from: string, done: () => void) {
   window.clearTimeout(typeTimer);
   const diff = from ? editOps(from, rev.text) : { ops: [], kept: 0 };
@@ -986,7 +921,6 @@ function typeIn(rev: Rev, from: string, done: () => void) {
     els.sentence.innerHTML = `${escapeHtml(text.slice(0, caret))}<span class="type-caret"></span>${escapeHtml(text.slice(caret))}`;
     scheduleLayout();
   };
-  // every frame of the edit, with the pause that comes before it
   const frames: { gap: number; run: () => void }[] = [];
   let shift = 0;
   for (const op of plan) {
@@ -1021,7 +955,6 @@ function typeIn(rev: Rev, from: string, done: () => void) {
   typeTimer = window.setTimeout(tick, (frames[0]?.gap ?? 220) / speed);
 }
 
-/** Stop typing and show the whole line at once. */
 function settleTyping() {
   window.clearTimeout(typeTimer);
   if (!typingId) return;
@@ -1035,7 +968,6 @@ function settleTyping() {
   }
 }
 
-/** Land on a line and type it in, as an edit of the one before, then dwell on it before the next. */
 function landLine(rev: Rev) {
   const visible = visibleRevs();
   const pos = visible.findIndex((r) => r.id === rev.id);
@@ -1046,7 +978,6 @@ function landLine(rev: Rev) {
   typeIn(rev, from, queueStep);
 }
 
-/** Move the replay to a line. Done by hand (keys, rail, a click) it also pauses the playback. */
 function scrub(id: string, byHand = true) {
   if (byHand) pause();
   if (mode !== "banked") mode = "browse";
@@ -1061,11 +992,10 @@ function play() {
   playing = true;
   renderChrome();
   if (pendingFirst) {
-    // the opening line is still blank: type it in
     pendingFirst = false;
     landLine(revById(focusId));
   } else if (focusId === visible[visible.length - 1].id) {
-    landLine(visible[0]); // at the end: again from the top
+    landLine(visible[0]);
   } else {
     queueStep();
   }
@@ -1095,12 +1025,10 @@ function pause() {
 
 const togglePlay = () => (playing ? pause() : play());
 
-/** Esc from a replay: back to the draft if it is yours, else to the dashboard. */
 function leaveReplay() {
   location.hash = mine() ? `#/d/${doc.id}` : "#/";
 }
 
-/** Return in a replay: open the draft if it is yours, else keep a copy of your own. */
 function keepCopy() {
   if (mine()) {
     leaveReplay();
@@ -1113,7 +1041,6 @@ function keepCopy() {
   location.hash = `#/d/${d.id}`;
 }
 
-/** A word in the top bar's status slot for a moment. */
 function flashStatus(msg: string) {
   flash = msg;
   window.clearTimeout(flashTimer);
@@ -1126,7 +1053,6 @@ function flashStatus(msg: string) {
 
 const shareable = () => doc.revs.some((r) => r.text.trim());
 
-/** Watch this draft's own trail. */
 async function playBack() {
   if (!shareable()) {
     flashStatus("Nothing to play yet");
@@ -1136,7 +1062,6 @@ async function playBack() {
   location.hash = `#/s/${await encodeDoc(doc)}`;
 }
 
-/** Put a link to the replay on the clipboard. */
 async function copyLink() {
   if (!shareable()) {
     flashStatus("Nothing to share yet");
@@ -1147,7 +1072,6 @@ async function copyLink() {
   flashStatus(copied ? "Link copied" : "Couldn't copy the link");
 }
 
-/** The old way to the clipboard, for a browser that refuses the async one: select it in a scratch field and copy. */
 function copyByHand(text: string): boolean {
   const ta = document.createElement("textarea");
   ta.value = text;
@@ -1232,18 +1156,13 @@ function replayCommands(): Command[] {
 
 async function mountShared(payload: string) {
   const d = await decodeDoc(payload);
-  if (!location.hash.includes(payload)) return; // moved on while decoding
+  if (!location.hash.includes(payload)) return;
   if (!d) {
     location.replace("#/");
     return;
   }
   mountEditor(d, { shared: true });
 }
-
-// ---------- dark mode ----------
-// Two layers: a global setting (defaults to the system preference) and a per-draft
-// override on top. A draft with no override follows the global; toggling inside a
-// draft sets its own, and setting it back to match the global clears the override.
 
 const THEME_KEY = "revisions:theme";
 let globalDark = (() => {
@@ -1260,14 +1179,12 @@ function applyTheme() {
   app.dataset.theme = dark ? "dark" : "light";
   const b = app.querySelector<HTMLButtonElement>(".theme-toggle");
   if (b) {
-    // a moon to go dark, a sun to come back
     b.innerHTML = createElement(dark ? Sun : Moon, { width: 16, height: 16, "stroke-width": 1.75 }).outerHTML;
     b.setAttribute("aria-label", dark ? "Switch to light" : "Switch to dark");
     b.title = view === "editor" ? (dark ? "Light theme for this draft (⌘⇧D)" : "Dark theme for this draft (⌘⇧D)") : dark ? "Light theme" : "Dark theme";
   }
 }
 
-/** Editor: flip this draft; if that lands on the global setting, drop the override. */
 function toggleTheme() {
   const next = !effectiveDark(doc);
   if (next === globalDark) delete doc.dark;
@@ -1277,17 +1194,12 @@ function toggleTheme() {
   renderChrome();
 }
 
-/** Dashboard: flip the whole app. Drafts with their own setting keep it. */
 function toggleGlobalTheme() {
   globalDark = !globalDark;
   localStorage.setItem(THEME_KEY, globalDark ? "dark" : "light");
   if (view === "log") mountLog();
   else mountDrafts();
 }
-
-// ---------- case ----------
-// Ad copy is capitals by default: the display face is set in uppercase, and the words
-// underneath keep whatever case they were typed in. ⌘⇧U shows a draft as typed.
 
 function applyCase() {
   app.dataset.case = doc.asTyped ? "typed" : "caps";
@@ -1298,7 +1210,6 @@ function toggleCase() {
   else doc.asTyped = true;
   markDirty();
   applyCase();
-  // the lines rewrap, so the strikes and underlines are redrawn to the new geometry
   for (const els of rows.values()) els.sig = "";
   layout();
 }
@@ -1330,11 +1241,6 @@ function browseTo(id: string) {
   render();
 }
 
-/**
- * Return commits the live line and starts the next one preloaded with the same
- * words, caret at the start, so the next pass is an edit rather than a retype.
- * ⌘↵ starts the next one blank instead.
- */
 function commit(blank = false) {
   const liveRev = live();
   const els = rows.get(liveRev.id)!;
@@ -1435,7 +1341,6 @@ function focusNote(id = focusId) {
   placeCaretAtEnd(els.note);
 }
 
-/** Where the caret sits inside a wrapped editable: first/last visual line or both. */
 function caretEdge(el: HTMLElement): { first: boolean; last: boolean } {
   const sel = window.getSelection();
   if (!el.textContent) return { first: true, last: true };
@@ -1454,12 +1359,6 @@ function caretEdge(el: HTMLElement): { first: boolean; last: boolean } {
   return { first: rect.top < box.top + lh * 0.9, last: rect.bottom > box.bottom - lh * 0.9 };
 }
 
-// ---------- tape: up to five strips stuck to the left margin ----------
-// Words you want to keep in sight while you revise. ⇧Tab from the sentence sticks
-// a fresh bit of tape on (or tapes the highlighted words straight off the line);
-// ⇧Tab again from the tape adds another. A few words each, capped so the strip
-// stays a strip, and they follow the live line down the page.
-
 const TAPE_MAX = 5;
 const TAPE_CHARS = 24;
 const TILTS = [-2.4, 1.6, -1.2, 2.2, -1.8];
@@ -1467,13 +1366,10 @@ const SHIFTS = [0, -12, -4, -16, -8];
 let tapeReturn: { start: number; end: number } | null = null;
 
 const tape = () => doc.tape ?? [];
-/** Strips on the page and not folded away or squeezed out by the width. */
 const tapeShowing = () => tape().some(Boolean) && !doc.tapeHidden && getComputedStyle(tapeEl).display !== "none";
-/** One line of marker: whitespace collapsed, nothing before the first letter, capped so it fits on the tape. */
 const cleanWord = (s: string) => Array.from(s.replace(/\s+/g, " ").replace(/^\s+/, "")).slice(0, TAPE_CHARS).join("");
 const overLimit = (s: string) => Array.from(s.replace(/\s+/g, " ").replace(/^\s+/, "")).length > TAPE_CHARS;
 
-/** The strip refuses: a quick shake instead of a character count. */
 function shakeTape(el: HTMLElement) {
   el.classList.remove("is-shaking");
   void el.offsetWidth;
@@ -1500,7 +1396,6 @@ function makeTape(): HTMLElement {
   });
   el.addEventListener("focus", () => renderChrome());
   el.addEventListener("blur", () => {
-    // a bit of tape with nothing written on it comes straight off
     if (!el.textContent) window.setTimeout(settleTape, 0);
     renderChrome();
   });
@@ -1524,7 +1419,6 @@ function renderTape() {
   });
 }
 
-/** Drop the empties and redraw. */
 function settleTape() {
   if (view !== "editor") return;
   const kept = tape().filter(Boolean);
@@ -1536,12 +1430,8 @@ function settleTape() {
   renderTape();
 }
 
-/**
- * ⇧Tab: with words highlighted in the sentence, tape those and stay put; otherwise
- * write on a fresh bit of tape, or the first blank one. At five, the last one.
- */
 function addTape() {
-  if (getComputedStyle(tapeEl).display === "none") return; // no margin for it at this width
+  if (getComputedStyle(tapeEl).display === "none") return;
   const kind = activeKind();
   if (doc.tapeHidden) delete doc.tapeHidden;
   const words = (doc.tape ??= []);
@@ -1554,7 +1444,7 @@ function addTape() {
       let i = words.findIndex((w) => !w);
       if (i < 0 && words.length < TAPE_MAX) i = words.push("") - 1;
       if (i < 0) {
-        shakeTape(tapeEl.lastElementChild as HTMLElement); // full
+        shakeTape(tapeEl.lastElementChild as HTMLElement);
         return;
       }
       words[i] = phrase;
@@ -1565,7 +1455,7 @@ function addTape() {
       void strip.offsetWidth;
       strip.classList.add("is-new");
       if (overLimit(sel.text.slice(sel.start, sel.end))) shakeTape(strip);
-      return; // the highlight stays where it is
+      return;
     }
   }
 
@@ -1579,7 +1469,6 @@ function addTape() {
   placeCaretAtEnd(tapeEl.children[i] as HTMLElement);
 }
 
-/** Back to the sentence, caret where it was. */
 function finishTape() {
   (document.activeElement as HTMLElement | null)?.blur();
   settleTape();
@@ -1642,7 +1531,6 @@ function tapeKeydown(e: KeyboardEvent) {
       return;
     }
     case "ArrowRight": {
-      // → off the end of a strip goes back across to the sentence
       const { text, start, end } = selectionOffsets(el);
       if (start === end && end === text.length) {
         e.preventDefault();
@@ -1652,8 +1540,6 @@ function tapeKeydown(e: KeyboardEvent) {
     }
   }
 }
-
-// ---------- editor keys ----------
 
 function editorKeydown(e: KeyboardEvent) {
   if (shared) {
@@ -1671,7 +1557,6 @@ function editorKeydown(e: KeyboardEvent) {
   }
   const meta = e.metaKey || e.ctrlKey;
 
-  // ⌃⌥ ← → : jump the highlight to the first / last word
   if (e.ctrlKey && e.altKey && !e.metaKey && (e.key === "ArrowRight" || e.key === "ArrowLeft") && kind === "sentence") {
     e.preventDefault();
     hopWord(document.activeElement as HTMLElement, e.key === "ArrowRight" ? 1 : -1, true);
@@ -1719,7 +1604,6 @@ function editorKeydown(e: KeyboardEvent) {
     tapeKeydown(e);
     return;
   }
-  // ⌘↑ / ⌘↓ : jump to the very first or the very latest revision
   if (meta && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     e.preventDefault();
     const visible = visibleRevs();
@@ -1735,7 +1619,6 @@ function editorKeydown(e: KeyboardEvent) {
   }
   if (meta || e.altKey) return;
 
-  // ← from the very start of the sentence pops the caret out onto the tape
   if (e.key === "ArrowLeft" && !e.shiftKey && kind === "sentence" && tapeShowing()) {
     const { start, end } = selectionOffsets(document.activeElement as HTMLElement);
     if (start === 0 && end === 0) {
@@ -1757,7 +1640,6 @@ function editorKeydown(e: KeyboardEvent) {
     case "Tab": {
       e.preventDefault();
       if (kind === "note") {
-        // either direction leaves the note; the sentence is the only place to go
         if (mode === "edit" && focusId === live().id) focusLive();
         else (document.activeElement as HTMLElement | null)?.blur();
         renderChrome();
@@ -1783,7 +1665,6 @@ function editorKeydown(e: KeyboardEvent) {
       } else if (isLit()) {
         stubOut();
       } else {
-        // nothing left to escape from: back to the drafts
         save();
         location.hash = "#/";
       }
@@ -1793,7 +1674,6 @@ function editorKeydown(e: KeyboardEvent) {
     case "ArrowDown": {
       const dir: 1 | -1 = e.key === "ArrowUp" ? -1 : 1;
       if (kind === "sentence" || kind === "note") {
-        // inside a note or sentence, only leave once the caret is on its first / last visual line
         const edge = caretEdge(document.activeElement as HTMLElement);
         if ((dir === -1 && !edge.first) || (dir === 1 && !edge.last)) return;
       }
@@ -1816,7 +1696,7 @@ function editorKeydown(e: KeyboardEvent) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (isPaletteOpen()) return; // the bar's own input handles its keys
+  if (isPaletteOpen()) return;
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K")) {
     e.preventDefault();
     openCommands();
@@ -1827,9 +1707,6 @@ document.addEventListener("keydown", (e) => {
   else draftsKeydown(e);
 });
 
-// ---------- command bar ----------
-// Everything the keys can do, by name, so nothing in the app needs a mouse or a memory.
-
 function openCommands() {
   const prev = document.activeElement as HTMLElement | null;
   const restore = () => {
@@ -1839,14 +1716,8 @@ function openCommands() {
   openPalette(commands, { placeholder: view === "editor" ? "Type a command…" : "Type a command or a draft name…", restore });
 }
 
-/** A draft that has not been given a name yet. */
 const unnamed = (d: Doc) => !d.title || d.title === "Untitled";
 
-/**
- * A name for a draft nobody has named: the opening words of the first sentence
- * written, up to five and about a line of the crumb, so the dashboard is not a
- * wall of Untitleds. It is never stored; naming the draft replaces it.
- */
 function autoTitle(d: Doc): string {
   const first = d.revs.find((r) => r.text.trim());
   if (!first) return "";
@@ -1859,10 +1730,8 @@ function autoTitle(d: Doc): string {
   return out.replace(/[\s\p{P}]+$/u, "");
 }
 
-/** What a draft is called: its own name, or its opening words until it has one. */
 const displayTitle = (d: Doc) => (unnamed(d) ? autoTitle(d) || "Untitled" : d.title);
 
-/** The opening words of a draft, so two "Untitled"s can be told apart. */
 function draftNote(d: Doc): string {
   const { latest } = lastThree(d);
   const t = latest?.text.trim() ?? "";
@@ -1886,10 +1755,6 @@ function otherDrafts(exceptId?: string): Command[] {
     }));
 }
 
-/**
- * Everything the bar can do to one draft without opening it, reached with Tab on
- * its row: open, rename in place, move between groups, delete.
- */
 function draftActions(d: Doc): Command[] {
   const name = displayTitle(d);
   return [
@@ -1901,7 +1766,6 @@ function draftActions(d: Doc): Command[] {
   ];
 }
 
-/** Mark a draft final, or back to a draft. */
 function finalCommand(d: Doc, name = ""): Command {
   const what = name ? ` ${name}` : "";
   return d.final
@@ -1916,11 +1780,6 @@ function renameDraft(d: Doc, title: string) {
   else if (doc.id === d.id) mountEditor(d);
 }
 
-/**
- * The cigarette. On the menu it wears the sparkle every other app puts on its AI button and
- * calls itself "Activate writing prompts"; what you get is a hand and a lighter. It also
- * answers to "smoke", "cig", "stuck" and the like. Once lit, the drag and the stub-out sit in the list.
- */
 function cigaretteCommands(): Command[] {
   if (touch) return [];
   if (!isLit()) {
@@ -2041,15 +1900,10 @@ if (vv && touch) {
   fit();
 }
 
-// ======================================================================
-// Drafts dashboard
-// ======================================================================
-
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** Latest written sentence and the two before it, skipping an empty live line. */
 function lastThree(d: Doc): { latest?: Rev; prev?: Rev; older?: Rev } {
   const written = d.revs.filter((r) => r.text.trim());
   const n = written.length;
@@ -2085,17 +1939,10 @@ function tileHtml(d: Doc): string {
     </a>`;
 }
 
-// ---------- final ----------
-// A draft you landed on, as against a scrap. A dashed circle on the tile says draft;
-// a filled green check says final. Click, F, or the command bar flips it, and the
-// "final" count in the top bar filters the dashboard down to the keepers.
-
 let finalOnly = false;
 
-/** A small grey icon for the counts in the top bar, the same marks the command bar uses. */
 const countIcon = (icon: IconNode) => createElement(icon, { width: 14, height: 14, "stroke-width": 1.75 }).outerHTML;
 
-/** The toggle on a tile: a dashed circle for a draft, a filled green check for a final one. */
 function finalButtonHtml(d: Doc): string {
   const icon = createElement(d.final ? CircleCheck : CircleDashed, { width: 22, height: 22, "stroke-width": 1.75 }).outerHTML;
   const title = d.final ? "Final. Click to mark as a draft (F)" : "Draft. Click to mark as final (F)";
@@ -2107,7 +1954,6 @@ function toggleFinal(d: Doc) {
   else d.final = true;
   saveStore();
   if (view === "drafts") {
-    // redraw for the count in the top bar, keeping the selection and the scroll where they were
     const scroller = app.querySelector<HTMLElement>(".drafts");
     const top = scroller?.scrollTop ?? 0;
     mountDrafts();
@@ -2121,7 +1967,6 @@ function toggleFinalOnly() {
   mountDrafts();
 }
 
-/** One section of the dashboard: a heading and its tiles (or a quiet line when a group is empty). */
 function sectionHtml(group: Group | null, docs: Doc[]): string {
   const heading = group
     ? `<h2 class="section-title" contenteditable="plaintext-only" spellcheck="false" data-group="${group.id}" data-placeholder="Untitled group">${escapeHtml(group.name === "Untitled group" ? "" : group.name)}</h2>`
@@ -2132,7 +1977,6 @@ function sectionHtml(group: Group | null, docs: Doc[]): string {
   return `<section class="section" ${group ? `data-group="${group.id}"` : ""}>${heading}${body}</section>`;
 }
 
-/** The browser tab reads the draft's name inside a draft, and the app's name elsewhere. */
 function setPageTitle(section?: string) {
   document.title = section ? `${section} · Revisions` : "Revisions";
 }
@@ -2141,14 +1985,13 @@ function mountDrafts(focusGroupId?: string) {
   view = "drafts";
   setPageTitle();
   app.dataset.theme = globalDark ? "dark" : "light";
-  delete app.dataset.case; // each tile carries its own draft's case
+  delete app.dataset.case;
   const all = [...loadStore().docs].sort((a, b) => b.updatedAt - a.updatedAt);
   const finals = all.filter((d) => d.final).length;
   if (!finals) finalOnly = false;
   const docs = finalOnly ? all.filter((d) => d.final) : all;
   const gs = groups();
   const recents = docs.filter((d) => !getGroup(d.groupId));
-  // filtering to final: only the sections that have one
   const sections = [
     ...(finalOnly && !recents.length ? [] : [sectionHtml(null, recents)]),
     ...gs.filter((g) => !finalOnly || docs.some((d) => d.groupId === g.id)).map((g) => sectionHtml(g, docs.filter((d) => d.groupId === g.id))),
@@ -2189,7 +2032,6 @@ function mountDrafts(focusGroupId?: string) {
   });
   app.querySelector(".theme-toggle")!.addEventListener("click", toggleGlobalTheme);
   applyTheme();
-  // group headings rename in place: Return or blur saves, Esc puts the old name back
   app.querySelectorAll<HTMLElement>(".section-title[data-group]").forEach((h) => {
     const g = getGroup(h.dataset.group)!;
     h.addEventListener("keydown", (e) => {
@@ -2201,7 +2043,6 @@ function mountDrafts(focusGroupId?: string) {
         const unnamed = g.name === "Untitled group" && !h.textContent?.trim();
         const empty = !loadStore().docs.some((d) => d.groupId === g.id);
         if (unnamed && empty) {
-          // nothing named, nothing in it: Esc takes the group straight back off the page
           removeGroup(g.id);
           mountDrafts();
           return;
@@ -2221,7 +2062,6 @@ function mountDrafts(focusGroupId?: string) {
     if (h) placeCaret(h, "end");
   }
   app.querySelector(".drafts-commands")?.addEventListener("click", openCommands);
-  // hovering moves the keyboard selection too, so the two never disagree
   app.querySelectorAll<HTMLElement>(".tile").forEach((t, i) => {
     t.addEventListener("mouseenter", () => selectTile(i));
   });
@@ -2236,13 +2076,11 @@ function deleteDraft(id: string, fromEditor = false) {
   if (window.confirm(`Delete ${label}? This can't be undone.`)) {
     removeDoc(d.id);
     if (fromEditor) {
-      dirty = false; // nothing left to save
+      dirty = false;
       location.hash = "#/";
     } else if (view === "drafts") mountDrafts();
   }
 }
-
-// ---------- keyboard selection of tiles ----------
 
 let draftsFocus = 0;
 
@@ -2256,7 +2094,6 @@ function selectTile(i: number) {
   draftsFocus = Math.max(0, Math.min(i, all.length - 1));
   all.forEach((t, k) => t.classList.toggle("is-selected", k === draftsFocus));
   const tile = all[draftsFocus];
-  // on a section's first row, bring its heading along, so arrowing back up to the top shows "Recents" and not just the tile
   const section = tile.closest(".section");
   const first = section?.querySelector<HTMLElement>(".tile");
   if (section && first && Math.abs(tile.offsetTop - first.offsetTop) < 1) {
@@ -2265,11 +2102,6 @@ function selectTile(i: number) {
   tile.scrollIntoView({ block: "nearest" });
 }
 
-/**
- * Up/down by geometry rather than by column count: the nearest row of tiles in that
- * direction, then the tile closest horizontally, so the selection crosses between
- * Recents and the groups below however many tiles each one holds.
- */
 function moveVertical(dir: 1 | -1) {
   const all = tiles();
   const cur = all[draftsFocus];
@@ -2290,7 +2122,6 @@ function createDraft() {
   location.hash = `#/d/${d.id}`;
 }
 
-/** A new group floats to the top of the dashboard with its heading ready to be named. */
 function createGroup(withDoc?: Doc) {
   const g = addGroup();
   if (withDoc) {
@@ -2300,7 +2131,6 @@ function createGroup(withDoc?: Doc) {
   if (view === "editor") {
     save();
     location.hash = "#/";
-    // the route change mounts the dashboard; then land in the new heading
     window.setTimeout(() => {
       const h = app.querySelector<HTMLElement>(`.section-title[data-group="${g.id}"]`);
       if (h) placeCaret(h, "end");
@@ -2317,7 +2147,6 @@ function moveToGroup(d: Doc, groupId: string | undefined) {
   else if (doc.id === d.id) mountEditor(d);
 }
 
-/** Group commands for one draft: move it into any group, a new one, or out of its group. */
 function groupCommands(d: Doc): Command[] {
   const list: Command[] = groups()
     .filter((g) => g.id !== d.groupId)
@@ -2331,7 +2160,7 @@ function groupCommands(d: Doc): Command[] {
 
 function draftsKeydown(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if ((document.activeElement as HTMLElement | null)?.isContentEditable) return; // naming a group
+  if ((document.activeElement as HTMLElement | null)?.isContentEditable) return;
   const all = tiles();
   switch (e.key) {
     case "n":
@@ -2389,10 +2218,6 @@ function draftsKeydown(e: KeyboardEvent) {
     }
   }
 }
-
-// ======================================================================
-// The log: every revision of every draft, as one flowing record
-// ======================================================================
 
 const revisionCount = () => loadStore().docs.reduce((n, d) => n + d.revs.filter((r) => r.text.trim()).length, 0);
 
@@ -2465,10 +2290,6 @@ function logCommands(): Command[] {
   ];
 }
 
-// ======================================================================
-// Router
-// ======================================================================
-
 function route() {
   closePalette(false);
   stubOut(true);
@@ -2490,7 +2311,6 @@ function route() {
     const d = getDoc(m[1]);
     if (d) {
       mountEditor(d);
-      // a revision in the link opens the draft browsing at that line
       if (m[2] && d.revs.some((r) => r.id === m[2]) && m[2] !== live().id) browseTo(m[2]);
       return;
     }
@@ -2503,7 +2323,6 @@ window.addEventListener("beforeunload", () => {
   if (view === "editor" && dirty) save();
 });
 
-// first run: no drafts at all → straight into a fresh one
 const boot = loadStore();
 if (!location.hash && boot.docs.length === 0) {
   const d = newDoc();

@@ -1,40 +1,22 @@
-// Command bar (⌘K). Same bones as the Possible Forms palette: a panel a little way
-// down the page over a scrim, one input, a list of rows with a key chip on the
-// right, and a hints footer. Revisions' own colours, via the CSS variables.
-//
-// Two extras on top of a flat list: a row can carry `children` (Tab or → drills
-// into them, Backspace on an empty box or Esc climbs back out), and a row can
-// carry a `prompt`, which turns the box into a one-line text field (Return
-// saves, Esc backs out) so a draft can be renamed without leaving the bar.
-
 import { ChevronRight, createElement, type IconNode } from "lucide";
 
 export type Command = {
   id: string;
   label: string;
-  /** Lucide icon node, drawn in the slot before the label. */
   icon?: IconNode;
-  /** Shortcut shown as a key chip on the right, e.g. "⌘B". */
   key?: string;
-  /** Small grey text on the right, e.g. the opening words of a draft. */
   note?: string;
-  /** Extra words that should match in search but are not shown. */
   keywords?: string;
-  /** Only listed once typed for: an Easter egg, not a menu item. */
   hidden?: boolean;
   danger?: boolean;
-  /** Runs on Return. Rows with a `prompt` instead collect text first. */
   run?: () => void;
-  /** A sub-list reached with Tab or →; the crumb (or the label) sits above the box. */
   children?: () => Command[];
   crumb?: string;
-  /** Turn the box into a text field; `submit` runs with the trimmed text on Return. */
   prompt?: { placeholder?: string; value?: string; submit: (text: string) => void };
 };
 
 type Options = {
   placeholder?: string;
-  /** Called after the bar closes, whether or not a command ran. */
   restore?: () => void;
 };
 
@@ -115,7 +97,6 @@ export function openPalette(commands: Command[], opts: Options = {}) {
     render();
   };
 
-  /** Show the top level: crumb, placeholder, and either the list or the text field. */
   const show = () => {
     const l = top();
     crumb.textContent = l.crumb ?? "";
@@ -135,7 +116,7 @@ export function openPalette(commands: Command[], opts: Options = {}) {
   };
 
   const push = (l: Level) => {
-    top().query = input.value; // so backing out lands where you were
+    top().query = input.value;
     levels.push(l);
     show();
   };
@@ -219,7 +200,6 @@ export function openPalette(commands: Command[], opts: Options = {}) {
     const b = (e.target as HTMLElement).closest<HTMLElement>(".palette-item");
     if (!b) return;
     const c = shown[Number(b.dataset.i)];
-    // the chevron drills in; the rest of the row runs
     if ((e.target as HTMLElement).closest(".palette-more")) drill(c);
     else run(c);
   });
@@ -243,7 +223,6 @@ export function closePalette(giveBack = true) {
   if (giveBack) r?.();
 }
 
-/** Starts-with beats contains; keywords count a little less than the label. */
 function score(c: Command, q: string): number {
   const label = c.label.toLowerCase();
   if (label.startsWith(q)) return 3;

@@ -1,16 +1,3 @@
-// A cigarette, first person. An Easter egg for when the sentence will not come.
-//
-// Light one from the command bar and a hand comes up from the bottom right of
-// the page, the way a 1996 shooter would draw it: a digitised hand, four frames
-// on a sprite sheet (public/cig.png, cut from art/cig-sheet-light.png by
-// art/slice.py). A Zippo comes up, the flame catches, the lighter drops away.
-// Take a drag (⌘⇧S, or click the hand) and the hand lifts it to your mouth, the
-// ember flares, the hand drops back, and a slow breath of smoke rolls up over
-// the page from below. It burns down on its own in a few minutes, the paper
-// shortening and ash dropping off, then goes out and the hand falls away. Esc,
-// or the command bar, stubs it out sooner. Nothing is saved; the whole thing
-// lives in this file and one block of style.css.
-
 type Particle = {
   x: number;
   y: number;
@@ -18,30 +5,26 @@ type Particle = {
   vy: number;
   r: number;
   grow: number;
-  life: number; // seconds left
-  span: number; // seconds total
+  life: number;
+  span: number;
   alpha: number;
   wobble: number;
   phase: number;
   kind: "smoke" | "ash";
 };
 
-const BURN_SECONDS = 240; // a whole cigarette, left alone
-const DRAG_COST = 8; // seconds burned by one drag
+const BURN_SECONDS = 240;
+const DRAG_COST = 8;
 
-// the sheet: four frames side by side, each FW×FH sprite pixels, drawn at an integer scale
-// picked from the size of the page: the hand should take about a third of its height
 const SHEET = `${import.meta.env.BASE_URL}cig.png`;
 const FW = 155;
 const FH = 83;
 let scale = 2;
 const FRAME = { rest: 0, lighter: 1, flame: 2, caught: 3 } as const;
-// where the lit end sits in the rest frame, and the first row of the hand across the stick
 const TIP = { x: 84, y: 18 };
 const FINGER = 40;
-// the columns the cigarette (and its glow) lives in; this band slides down as it burns
 const BAND = { x0: 70, x1: 98 };
-const BURN_PX = 13; // rows of paper gone by the end: a stub of five or so is left
+const BURN_PX = 13;
 
 let root: HTMLElement | null = null;
 let hand: HTMLElement | null = null;
@@ -52,13 +35,13 @@ let ctx: CanvasRenderingContext2D | null = null;
 let stage: HTMLElement | null = null;
 let sheet: HTMLImageElement | null = null;
 
-let lit = false; // from the moment it is lit until it is stubbed out
-let burning = false; // once the flame has caught: smoke, burn-down, drags
+let lit = false;
+let burning = false;
 let dragging = false;
 let frame: number = FRAME.rest;
-let burn = 0; // sprite rows of paper gone
-let burnt = 0; // seconds of cigarette gone
-let ash = 0; // ash hanging off the end, in no particular unit
+let burn = 0;
+let burnt = 0;
+let ash = 0;
 let lastTick = 0;
 let raf = 0;
 let particles: Particle[] = [];
@@ -69,7 +52,6 @@ let timers: number[] = [];
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const isLit = () => lit;
 
-/** The sheet, loaded once. Resolves either way so a missing file never traps the hand below the page. */
 function loadSheet(): Promise<void> {
   if (sheet?.complete) return Promise.resolve();
   if (!sheet) {
@@ -84,7 +66,6 @@ function loadSheet(): Promise<void> {
   });
 }
 
-/** Light one. `host` is the editor's stage; the hand and the smoke are drawn inside it. */
 export function light(host: HTMLElement) {
   if (lit) return;
   stage = host;
@@ -120,7 +101,6 @@ export function light(host: HTMLElement) {
 
   loadSheet().then(() => {
     if (!lit || !root) return;
-    // the hand comes up with the lighter already out; the flame follows once it is in place
     frame = FRAME.lighter;
     draw();
     requestAnimationFrame(() => root?.classList.add("is-lit"));
@@ -141,7 +121,6 @@ export function light(host: HTMLElement) {
   raf = requestAnimationFrame(tick);
 }
 
-/** Lift it to the mouth, pull, drop the hand, breathe out. Ignored mid-drag or while lighting. */
 export function drag() {
   if (!lit || !burning || dragging || !root) return;
   dragging = true;
@@ -160,14 +139,11 @@ export function drag() {
       dragging = false;
       if (!stage || reduced()) return;
       const r = stage.getBoundingClientRect();
-      // from the mouth, just inside the bottom edge, the middle of the page. The cloud is sized
-      // to the page: about two thirds of its width, rising to hang around the middle
       exhale = { left: 2.8, acc: 0, x: r.width * 0.5, y: r.height - 24, k: r.width / 900, kh: Math.max(0.8, r.height / 1200) };
     }, rise + hold + fall * 0.4),
   );
 }
 
-/** Put it out. The hand drops away; everything is cleaned up once it has gone. */
 export function stubOut(immediate = false) {
   if (!lit) return;
   lit = false;
@@ -187,17 +163,13 @@ export function stubOut(immediate = false) {
       root = hand = sprite = sctx = canvas = ctx = stage = null;
       particles = [];
       exhale = null;
-    }, linger + (immediate ? 0 : 4000)), // the last of the smoke clears first
+    }, linger + (immediate ? 0 : 4000)),
   );
   if (!immediate) {
-    // the canvas stays a few seconds for the smoke already in the air
     timers.push(window.setTimeout(() => root?.remove(), linger));
   }
 }
 
-// ---------- the hand ----------
-
-/** Size the hand to the page and put it a little right of centre, as a right hand would hold it. */
 function layout() {
   sizeCanvas();
   if (!root || !sprite || !stage) return;
@@ -219,7 +191,6 @@ function show(f: number) {
   draw();
 }
 
-/** Stamp the current frame. In the rest frame the cigarette's band is drawn lower as it burns. */
 function draw() {
   if (!sctx || !sheet?.complete || !sheet.naturalWidth) return;
   const g = sctx;
@@ -231,12 +202,9 @@ function draw() {
     return;
   }
   const bw = BAND.x1 - BAND.x0;
-  // either side of the cigarette, untouched
   g.drawImage(sheet, sx, 0, BAND.x0, FH, 0, 0, BAND.x0, FH);
   g.drawImage(sheet, sx + BAND.x1, 0, FW - BAND.x1, FH, BAND.x1, 0, FW - BAND.x1, FH);
-  // the hand across the stick, untouched
   g.drawImage(sheet, sx + BAND.x0, FINGER, bw, FH - FINGER, BAND.x0, FINGER, bw, FH - FINGER);
-  // the stick above the fingers, minus the paper that has burned, moved down to meet them
   g.drawImage(sheet, sx + BAND.x0, 0, bw, FINGER - burn, BAND.x0, burn, bw, FINGER - burn);
 }
 
@@ -250,7 +218,6 @@ function placeGlow() {
   glow.style.top = `${(TIP.y + burn) * scale}px`;
 }
 
-/** The ember's position on the page, for the wisp of smoke that comes off it. */
 function tipOnPage(): { x: number; y: number } | null {
   if (!root || !stage) return null;
   const g = root.querySelector<HTMLElement>(".cig-glow");
@@ -259,8 +226,6 @@ function tipOnPage(): { x: number; y: number } | null {
   const s = stage.getBoundingClientRect();
   return { x: r.left + r.width / 2 - s.left, y: r.top + r.height / 2 - s.top };
 }
-
-// ---------- the smoke ----------
 
 function sizeCanvas() {
   if (!canvas || !stage) return;
@@ -273,7 +238,6 @@ function sizeCanvas() {
   ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-/** One soft blob, drawn once per colour and stamped for every particle. */
 function blob(color: string): HTMLCanvasElement {
   if (blobs[color]) return blobs[color];
   const c = document.createElement("canvas");
@@ -291,7 +255,6 @@ function blob(color: string): HTMLCanvasElement {
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
-/** `k` scales a breath's size and spread with the page's width, `kh` its rise with the height. */
 function spawnSmoke(x: number, y: number, n: number, big: boolean, k = 1, kh = 1) {
   for (let i = 0; i < n; i++) {
     const span = big ? rnd(11, 17) : rnd(3, 5);
@@ -299,7 +262,6 @@ function spawnSmoke(x: number, y: number, n: number, big: boolean, k = 1, kh = 1
       x: x + rnd(-14, 14) * k,
       y: y + rnd(-4, 4),
       vx: big ? rnd(-90, 90) * k : rnd(-4, 4),
-      // a breath out: fast off the lips, then it hangs and keeps climbing
       vy: big ? rnd(-320, -200) * kh : rnd(-30, -18),
       r: big ? rnd(22, 44) * k : rnd(5, 9),
       grow: big ? rnd(10, 18) * k : rnd(4, 7),
@@ -341,19 +303,16 @@ function tick(now: number) {
 
   if (burning) {
     burnt += dt;
-    // a thin wisp off the ember, thicker while pulling on it
     if (!reduced()) {
       const tip = tipOnPage();
       const pulling = root?.classList.contains("is-pulling");
       if (tip && Math.random() < (pulling ? 0.5 : 0.12)) spawnSmoke(tip.x, tip.y - 4, 1, false);
     }
-    // ash builds and falls
     ash += dt * 0.5;
     if (ash > 16) {
       ash = 1;
       if (!reduced()) dropAsh();
     }
-    // the paper shortens a row at a time
     const b = Math.min(BURN_PX, Math.floor((burnt / BURN_SECONDS) * BURN_PX));
     if (b !== burn) {
       burn = b;
@@ -365,7 +324,6 @@ function tick(now: number) {
 
   if (exhale && stage) {
     exhale.left -= dt;
-    // a slow breath: thick at first, trailing off
     const rate = exhale.left > 1.8 ? 64 : exhale.left > 0.8 ? 30 : 8;
     exhale.acc += rate * dt;
     const n = Math.floor(exhale.acc);
@@ -374,7 +332,6 @@ function tick(now: number) {
     if (exhale.left <= 0) exhale = null;
   }
 
-  // move and draw
   if (!ctx || !canvas || !stage) return;
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
@@ -388,11 +345,10 @@ function tick(now: number) {
     p.life -= dt;
     const age = 1 - p.life / p.span;
     if (p.kind === "smoke") {
-      // rises, slows, drifts sideways on its own wobble and a little wind
       p.vy *= 1 - 0.55 * dt;
       p.vx *= 1 - 0.5 * dt;
       p.x += (p.vx + Math.sin(t * 0.8 + p.phase) * p.wobble + 6) * dt;
-      p.y += (p.vy - 30) * dt; // never quite stops rising
+      p.y += (p.vy - 30) * dt;
       p.r += p.grow * dt;
       const fade = age < 0.12 ? age / 0.12 : 1 - (age - 0.12) / 0.88;
       const a = p.alpha * fade * (dark ? 0.55 : 0.5);

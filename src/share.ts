@@ -1,9 +1,5 @@
-// A draft packed into a URL, so a trail can be sent to someone with no server behind it.
-// The hash carries deflated JSON in base64url: a forty-line draft is a link of a kilobyte or so.
-
 import { type Doc, newDoc, newRev } from "./store";
 
-/** The wire shape: one tuple per sentence, [text, banked, note]. Blank lines are left out. */
 type Packed = { v: 1; id: string; t: string; u?: 1; r: [string, 0 | 1, string][] };
 
 const CODEC = "deflate-raw";
@@ -26,7 +22,6 @@ async function pump(bytes: Uint8Array, stream: CompressionStream | Decompression
 
 const canDeflate = () => typeof CompressionStream !== "undefined" && typeof DecompressionStream !== "undefined";
 
-/** The payload for `#/s/<payload>`: a leading `z` for deflated JSON, `j` for plain, so either end can tell. */
 export async function encodeDoc(d: Doc): Promise<string> {
   const packed: Packed = {
     v: 1,
@@ -40,7 +35,6 @@ export async function encodeDoc(d: Doc): Promise<string> {
   return "j" + toBase64url(json);
 }
 
-/** A doc rebuilt from a payload, with fresh revision ids; null if the link is not one of ours. */
 export async function decodeDoc(payload: string): Promise<Doc | null> {
   try {
     const kind = payload[0];
@@ -58,5 +52,4 @@ export async function decodeDoc(payload: string): Promise<Doc | null> {
   }
 }
 
-/** The full link for a payload, against wherever the app is served from. */
 export const shareUrl = (payload: string) => `${location.origin}${location.pathname}#/s/${payload}`;

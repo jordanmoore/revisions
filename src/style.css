@@ -1,17 +1,15 @@
-/* Revisions — values taken from the Paper file "Revisions" (xerox mood). */
-
 :root {
   --paper: #ffffff;
   --toner: #141414;
   --faded: #8a8a86;
   --faded-2: #c9c9c5;
   --rule: #dcdcd8;
-  --ink: #d9281e; /* red biro: strikes, bank underline, rail */
-  --ballpoint: #1d3fd6; /* blue biro: margin notes */
+  --ink: #d9281e;
+  --ballpoint: #1d3fd6;
   --highlighter: #fff04a;
-  --tape: #f7e45c; /* sticky-note yellow, for the words taped to the left margin */
-  --link: #0074d9; /* Possible Forms' link blue: the selected tile on the Drafts page */
-  --done: #1a9a4a; /* green pen: a draft marked final */
+  --tape: #f7e45c;
+  --link: #0074d9;
+  --done: #1a9a4a;
 
   --rail-left: 48px;
   --col: 800px;
@@ -30,7 +28,6 @@
   --paper-0: rgb(255 255 255 / 0);
 }
 
-/* a draft written white on black: the editor inverts, the pens brighten a touch */
 #app[data-theme="dark"],
 .tile.is-dark .mini {
   --paper: #141414;
@@ -44,7 +41,6 @@
   --paper-0: rgb(20 20 20 / 0);
 }
 
-/* a light draft's tile on a dark dashboard */
 .tile.is-light .mini {
   --paper: #ffffff;
   --toner: #141414;
@@ -56,7 +52,7 @@
 }
 
 #app[data-theme="dark"] {
-  --link: #6cb0ff; /* Possible Forms' night link */
+  --link: #6cb0ff;
   background: var(--paper);
   color: var(--toner);
 }
@@ -69,7 +65,6 @@
  * Futura Condensed by URW++, licensed as a webfont from Font Bros (Font Brothers) for
  * this site: Bold for the sentences, Medium for the timeline. Copyright URW++,
  * all rights reserved; served only through @font-face as the licence requires.
- * Archivo pulled in to 75% stands in while they load, and for anyone they fail for.
  */
 @font-face {
   font-family: "Futura Condensed";
@@ -87,7 +82,6 @@
   font-display: swap;
 }
 
-/* ad copy: everything set in the display face is capitals unless the draft asks for its case as typed (⌘⇧U) */
 .sentence,
 .tick .num,
 .mini-prev,
@@ -126,8 +120,6 @@ body {
   overflow: hidden;
 }
 
-/* ---- chrome ---- */
-
 .topbar,
 .footer {
   flex-shrink: 0;
@@ -163,7 +155,6 @@ body {
   gap: 8px;
 }
 
-/* the squiggle from Figma, Frame 33 */
 .crumbs .mark {
   width: 12px;
   height: 14px;
@@ -178,7 +169,6 @@ body {
   margin: 0 -2px;
 }
 
-/* the rename field shows itself on hover and while editing: the rule colour at 48% (#dcdcd87a on the light page) */
 .crumbs [contenteditable]:hover,
 .crumbs [contenteditable]:focus {
   background: color-mix(in srgb, var(--rule) 48%, transparent);
@@ -238,7 +228,6 @@ body {
   color: var(--toner);
 }
 
-/* replay controls: the speed as a small figure, the play/pause as a solid glyph */
 .speed-toggle {
   width: auto;
   min-width: 28px;
@@ -269,7 +258,6 @@ body {
   color: var(--toner);
 }
 
-/* tappable actions, shown instead of key hints on coarse pointers */
 .act {
   appearance: none;
   font: inherit;
@@ -305,8 +293,6 @@ body {
   }
 }
 
-/* ---- stage ---- */
-
 .stage {
   flex: 1;
   position: relative;
@@ -340,8 +326,6 @@ body {
 .stage.has-below::after {
   opacity: 1;
 }
-
-/* rail */
 
 .rail {
   position: absolute;
@@ -380,10 +364,6 @@ body {
   cursor: pointer;
 }
 
-/* a little "—" across the timeline for every revision. --near (set per tick, 1 at the line you are on,
-   falling to 0 eight ticks away) swells the dashes nearest the focus to near twice their length and
-   darkens them, so the rail reads like a ruler bunching up around where you are; the dash scales
-   from its left end so nothing beside it moves */
 .tick .dot {
   width: 13px;
   height: 2px;
@@ -410,8 +390,6 @@ body {
   background: var(--ink);
 }
 
-/* banked: the sentence itself, two lines at most, 150px wide, so the rail doubles as a list of keepers;
-   one line of it is exactly a plain tick's 28px, so banking does not hop the rail */
 .tick.is-banked {
   height: auto;
   min-height: 28px;
@@ -460,7 +438,6 @@ body {
   opacity: 1;
 }
 
-/* replay: the ticks past the line you are on are the part not yet written */
 .tick {
   transition: opacity 0.45s var(--ease);
 }
@@ -486,7 +463,6 @@ body {
   cursor: default;
 }
 
-/* a line typing itself in: no placeholder while it is still blank, and a solid caret wherever the edit is */
 .is-shared .row.is-focus .sentence:empty::before {
   content: none;
 }
@@ -499,8 +475,6 @@ body {
   vertical-align: -0.06em;
   background: var(--toner);
 }
-
-/* stream of revisions */
 
 .stream {
   position: absolute;
@@ -589,7 +563,6 @@ body {
   pointer-events: none;
 }
 
-/* faint hand-written revision number in the left gutter */
 .revno {
   position: absolute;
   left: 0;
@@ -629,18 +602,15 @@ body {
   display: flex;
 }
 
-/* the hint lives where the note goes, so it gets out of the way the moment the note is in use */
 .note:focus + .restore-hint,
 .note:not(:empty) + .restore-hint {
   display: none;
 }
 
-/* ---- tape: up to five words stuck to the left margin, staggered, following the live line ---- */
-
 .tape {
   position: absolute;
-  left: calc(var(--rail-left) + 40px); /* from just past the rail's dashes... */
-  right: calc(50% + var(--col) / 2 + 48px); /* ...to clear of the faint revision number */
+  left: calc(var(--rail-left) + 40px);
+  right: calc(50% + var(--col) / 2 + 48px);
   top: 50%;
   transform: translateY(-50%);
   display: flex;
@@ -679,7 +649,6 @@ body {
   opacity: 0.96;
   transform: translateX(var(--shift)) rotate(var(--tilt));
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.16);
-  /* torn ends, so a strip reads as tape rather than a button */
   clip-path: polygon(
     3px 0, 100% 0, calc(100% - 2px) 16%, 100% 32%, calc(100% - 3px) 50%, 100% 66%, calc(100% - 2px) 84%, 100% 100%,
     2px 100%, 0 84%, 3px 66%, 0 50%, 2px 32%, 0 16%
@@ -692,7 +661,6 @@ body {
   transform: translateX(var(--shift)) rotate(0deg) scale(1.04);
 }
 
-/* refused a character: a quick shake says so without a count */
 .tape-note.is-shaking {
   animation: tape-shake 0.35s var(--ease);
 }
@@ -705,7 +673,6 @@ body {
   80% { translate: 3px; }
 }
 
-/* taped straight off the sentence: the strip lands */
 .tape-note.is-new {
   animation: tape-land 0.3s var(--ease);
 }
@@ -734,13 +701,10 @@ body {
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
 }
 
-/* highlighter pen for the word hop */
 .sentence::selection {
   background: var(--highlighter);
   color: #141414;
 }
-
-/* ink marks: strikes and the bank underline */
 
 .marks {
   position: absolute;
@@ -768,8 +732,6 @@ body {
   stroke-width: 2.4px;
 }
 
-/* ---- responsive ---- */
-
 @media (max-width: 1260px) {
   :root {
     --col: min(800px, calc(100vw - 2 * 180px));
@@ -792,7 +754,6 @@ body {
     padding-top: 0;
   }
 
-  /* the tape wants a real left margin and a keyboard: desktop widths only */
   .tape,
   .counter .tape-count {
     display: none;
@@ -882,8 +843,6 @@ body {
   }
 }
 
-/* ---- drafts dashboard ---- */
-
 .crumbs .home {
   color: var(--toner);
   font-weight: 500;
@@ -903,7 +862,6 @@ body {
   gap: 64px;
 }
 
-/* a section per group, Recents first; the label is written in the marker hand: your groups at full strength, Recents at 40% */
 .section-title {
   margin: 0 0 40px;
   font-family: var(--font-script);
@@ -923,7 +881,6 @@ body {
   opacity: 0.4;
 }
 
-/* keyboard selection scrolls these into view: keep the page's own inset above a heading, and room for the ring round a tile */
 .section-title {
   scroll-margin-top: 24px;
 }
@@ -962,7 +919,6 @@ body {
   color: var(--toner);
 }
 
-/* the "N final" count is a toggle, like "N banked" in the editor: green while the dashboard shows only finals */
 .counter-toggle {
   appearance: none;
   border: 0;
@@ -981,7 +937,6 @@ body {
   color: var(--done);
 }
 
-/* a count with its mark before it, the same icons the command bar uses, in the text's own grey */
 .counter .with-icon {
   display: inline-flex;
   align-items: center;
@@ -993,8 +948,6 @@ body {
   flex-shrink: 0;
 }
 
-/* ---- the log: one wrapping line of sentences per draft ---- */
-
 .log {
   flex: 1;
   overflow-y: auto;
@@ -1004,7 +957,6 @@ body {
   gap: 36px;
 }
 
-/* each draft: its name and count on top, a hairline, then the sentences */
 .log-entry {
   display: flex;
   flex-direction: column;
@@ -1025,7 +977,7 @@ body {
 
 .log-title {
   color: var(--toner);
-  font-weight: 500; /* the same weight as a tile's title on the dashboard */
+  font-weight: 500;
 }
 
 .log-row {
@@ -1092,7 +1044,6 @@ body {
   border-color: var(--toner);
 }
 
-/* the shortcut, greyed, sitting inside the button like the footer hints */
 .act kbd {
   font: inherit;
   font-weight: 500;
@@ -1117,7 +1068,6 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* the editor, shrunk: centred live line, the one before it faded and struck, rail of dashes */
 .mini {
   position: relative;
   aspect-ratio: 16 / 10;
@@ -1131,12 +1081,10 @@ body {
   padding: 0 28px;
 }
 
-/* the selection ring takes the page's link blue, resolved on the tile before the mini swaps its palette */
 .tile {
   --ring: var(--link);
 }
 
-/* selected: a hairline at 30% link blue and a solid 5px ring of it flush against it (Paper, Tile) */
 .tile:hover .mini,
 .tile.is-selected .mini {
   border-color: color-mix(in srgb, var(--ring) 30%, transparent);
@@ -1216,7 +1164,6 @@ body {
   gap: 2px;
 }
 
-/* draft or final: a dashed circle, or a filled green check, centred against the two lines of meta */
 .tile-final {
   appearance: none;
   border: 0;
@@ -1275,7 +1222,6 @@ body {
   text-overflow: ellipsis;
 }
 
-
 .drafts-empty {
   height: 100%;
   display: flex;
@@ -1318,8 +1264,6 @@ body {
     padding: 0 20px;
   }
 }
-
-/* ---- command bar (⌘K), same bones as the Possible Forms palette ---- */
 
 :root {
   --scrim: rgb(0 0 0 / 0.18);
@@ -1372,7 +1316,6 @@ body {
   padding-left: 1.1em;
 }
 
-/* the row you drilled into, as a chip before the box */
 .palette-crumb {
   flex: 0 0 auto;
   max-width: 45%;
@@ -1407,7 +1350,6 @@ body {
   display: none;
 }
 
-/* rows with more behind them */
 .palette-more {
   flex: 0 0 auto;
   display: flex;
@@ -1494,7 +1436,6 @@ body {
   margin-right: 0.25em;
 }
 
-/* keycaps, borrowed from the Possible Forms chip: filled, no border, UI face so ⌘ and ⇥ match the prose */
 .palette kbd {
   display: inline-flex;
   align-items: center;
@@ -1514,9 +1455,6 @@ body {
   flex: 0 0 auto;
 }
 
-/* ---- the cigarette: an Easter egg, first person, from src/cigarette.ts ---- */
-
-/* the smoke lies over the page and under the hand, and never takes a click */
 .smoke {
   position: absolute;
   inset: 0;
@@ -1524,8 +1462,6 @@ body {
   pointer-events: none;
 }
 
-/* the hand: a sprite on the bottom edge, a little right of centre (cigarette.ts sets its left and size),
-   parked below the page, slides up when lit, lifts to the mouth on a drag, falls away when out */
 .cig {
   position: absolute;
   left: 50%;
@@ -1559,7 +1495,6 @@ body {
   animation: cig-idle 4.5s ease-in-out infinite;
 }
 
-/* 1996 pixels: no smoothing, whatever the browser scales it to */
 .cig-sprite {
   display: block;
   image-rendering: pixelated;
@@ -1574,7 +1509,6 @@ body {
   50% { transform: translateY(-6px) rotate(-0.4deg); }
 }
 
-/* the ember's glow, over the lit end: a dull red once it has caught, bright when pulled on */
 .cig-glow {
   position: absolute;
   border-radius: 50%;
