@@ -189,6 +189,11 @@ body {
   gap: 13px;
 }
 
+.acts {
+  display: flex;
+  gap: 13px;
+}
+
 .counter .status {
   color: var(--faded-2);
 }
@@ -237,8 +242,14 @@ body {
 
 .footer {
   height: 72px;
-  padding: 28px 48px;
-  justify-content: center;
+  padding: 0 48px;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.footer::-webkit-scrollbar {
+  display: none;
 }
 
 .hints {
@@ -285,6 +296,24 @@ body {
 
 .hints:has(.act) {
   gap: 10px;
+}
+
+@media (max-width: 1559px) {
+  .hint.-widest {
+    display: none;
+  }
+}
+
+@media (max-width: 1409px) {
+  .hint.-wider {
+    display: none;
+  }
+}
+
+@media (max-width: 1119px) {
+  .hint.-wide {
+    display: none;
+  }
 }
 
 @media (pointer: coarse) {
@@ -796,6 +825,18 @@ body {
     padding-bottom: 12px;
     flex-wrap: wrap;
     gap: 2px 16px;
+    position: relative;
+  }
+
+  .topbar:has(.acts) {
+    row-gap: 8px;
+  }
+
+  .acts {
+    position: absolute;
+    top: 9px;
+    right: 20px;
+    gap: 8px;
   }
 
   .crumbs,
@@ -811,13 +852,7 @@ body {
     height: 64px;
     padding-top: 12px;
     padding-bottom: 12px;
-    overflow-x: auto;
     justify-content: flex-start;
-    scrollbar-width: none;
-  }
-
-  .footer::-webkit-scrollbar {
-    display: none;
   }
 
   .hints {
@@ -838,7 +873,8 @@ body {
     width: 48px;
   }
 
-  .tick .num {
+  .tick .num,
+  .tick.is-banked .num {
     display: none;
   }
 }

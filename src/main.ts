@@ -448,7 +448,7 @@ function renderChrome() {
     renderActions(kind);
     return;
   }
-  let hints: [string, string][];
+  let hints: [keys: string, label: string, room?: "wide" | "wider" | "widest"][];
   if (shared) {
     hints = [
       ["Space", playing ? "Pause" : "Play"],
@@ -476,14 +476,14 @@ function renderChrome() {
   } else if (mode === "edit") {
     hints = [
       ["↵", "New revision"],
-      ["⌘↵", "Blank revision"],
-      ["⌥ ← →", "Hop words"],
-      ["⌃⌥ ← →", "First / last word"],
+      ["⌘↵", "Blank revision", "wider"],
+      ["⌥ ← →", "Hop words", "wide"],
+      ["⌃⌥ ← →", "First / last word", "wide"],
       ["Tab", "Note"],
       ["⇧Tab", "Tape"],
       ["⌘B", focusRev.banked ? "Unbank" : "Bank"],
       ["↑ ↓", "Browse"],
-      ["⌘⇧B", "View banked"],
+      ["⌘⇧B", "View banked", "widest"],
       ["Esc", "Dashboard"],
     ];
   } else if (mode === "browse") {
@@ -506,7 +506,7 @@ function renderChrome() {
     ];
   }
   hints.push(["⌘K", "Commands"]);
-  hintsEl.innerHTML = hints.map(([k, l]) => `<div class="hint"><kbd>${k}</kbd><span>${l}</span></div>`).join("");
+  hintsEl.innerHTML = hints.map(([k, l, room]) => `<div class="hint${room ? ` -${room}` : ""}"><kbd>${k}</kbd><span>${l}</span></div>`).join("");
 }
 
 type Action = "bank" | "note" | "done" | "bankedOnly" | "restore" | "latest" | "all" | "theme" | "commands" | "play" | "keep" | "leave" | "speed";
@@ -2004,8 +2004,10 @@ function mountDrafts(focusGroupId?: string) {
         ${finals ? `<button type="button" class="counter-toggle with-icon final-filter${finalOnly ? " is-on" : ""}" title="${finalOnly ? "Show every draft" : "Show only final drafts"}">${countIcon(CircleCheck)}${finalOnly ? `Viewing ${finals === 1 ? "final" : "finals"}` : `${finals} ${finals === 1 ? "final" : "finals"}`}</button>` : ""}
         <a class="counter-link with-icon" href="#/log" title="Every revision, across every draft">${countIcon(LineStyle)}${revisionCount()} ${revisionCount() === 1 ? "revision" : "revisions"}</a>
         <button type="button" class="theme-toggle"></button>
-        <button type="button" class="act new-group">New group${touch ? "" : "<kbd>G</kbd>"}</button>
-        <button type="button" class="act -primary new-draft">New draft${touch ? "" : "<kbd>N</kbd>"}</button>
+        <div class="acts">
+          <button type="button" class="act new-group">New group${touch ? "" : "<kbd>G</kbd>"}</button>
+          <button type="button" class="act -primary new-draft">New draft${touch ? "" : "<kbd>N</kbd>"}</button>
+        </div>
       </div>
     </header>
     <main class="drafts">
@@ -2252,7 +2254,9 @@ function mountLog() {
         <a class="counter-link with-icon" href="#/">${countIcon(CircleDashed)}${n} ${n === 1 ? "draft" : "drafts"}</a>
         <span class="with-icon">${countIcon(LineStyle)}${revisionCount()} ${revisionCount() === 1 ? "revision" : "revisions"}</span>
         <button type="button" class="theme-toggle"></button>
-        <button type="button" class="act -primary new-draft">New draft${touch ? "" : "<kbd>N</kbd>"}</button>
+        <div class="acts">
+          <button type="button" class="act -primary new-draft">New draft${touch ? "" : "<kbd>N</kbd>"}</button>
+        </div>
       </div>
     </header>
     <main class="log">

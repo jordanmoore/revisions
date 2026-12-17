@@ -55,6 +55,8 @@ Drafts can be gathered into **groups**. The dashboard shows Recents (drafts in n
 
 The Drafts page has a moon / sun control for the whole app (it starts from your system preference and is remembered in the browser). A draft can override it from its own top bar; setting a draft back to match the app clears the override.
 
+The key hints along the bottom drop out whole as the window narrows, starting with the ones the command bar also lists.
+
 On a phone or tablet (any coarse pointer) the key hints become tappable actions: Bank, Note and View banked while typing; Restore, Latest, Bank and Note while browsing. Tap a past line to browse to it, tap the live line or Latest to come back, and the soft keyboard's Return still commits. The app resizes to the visual viewport so the live line stays centred above the keyboard.
 
 ## Mark
