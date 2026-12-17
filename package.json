@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "build:site": "VITE_BASE=/revisions/ vite build --outDir ../backup-jordanmoore.github.io/revisions --emptyOutDir"
+    "build:site": "VITE_BASE=/revisions/ vite build --outDir ../jordanm/site/revisions --emptyOutDir"
   },
   "devDependencies": {
     "typescript": "^5.6.3",

@@ -69,4 +69,4 @@ Sentences are Futura Condensed Bold and the timeline rail and the faint revision
 
 ## Deploy
 
-`npm run build:site` builds with `/revisions/` as the base and writes into the `revisions/` folder of the personal-site checkout next to this one (`../backup-jordanmoore.github.io`), which GitHub Pages serves at https://jordanm.co.uk/revisions/. Commit and push that repo to publish.
+`npm run build:site` builds with `/revisions/` as the base and writes into the `revisions/` folder of the site checkout next to this one (`../jordanm/site`), which GitHub Pages serves at https://jordanm.co.uk/revisions/. It empties and rewrites that folder and touches nothing else there. To publish, bring that checkout up to date, commit only `revisions/` and push it as normal.
